@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script src="lib/tour-controls.js?v=vr-controls-1"></script>
     <title>360 Cluster Grand Hills</title>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <meta name="viewport" id="metaViewport" content="user-scalable=no, initial-scale=1, width=device-width, viewport-fit=cover" data-tdv-general-scale="0.5"/>
@@ -16,11 +16,11 @@
 	<link rel="preload" href="media/panorama_0E72CE36_01DF_881A_416F_7C885985FC1E_0/b/3/0_0.jpg?v=1796986300000" as="image"/>
 	<meta name="description" content="Virtual Tour"/>
 	<meta name="theme-color" content="#FFFFFF"/>
-    <script src="lib/tdvplayer.js?v=1796986300000"></script>
+    <script src="lib/tdvplayer.js?v=vr-controls-1"></script>
     <script src="script.js?v=1796986300000"></script>
     <script type="text/javascript">
         var tour;
-        var devicesUrl = {"ipad":"script_general.js?v=1796986300000","general":"script_general.js?v=1796986300000"};
+        var devicesUrl = {"ipad":"script_general.js?v=vr-controls-1","general":"script_general.js?v=vr-controls-1"};
 
         (function()
         {
@@ -107,6 +107,30 @@
         function onVirtualTourLoaded()
         {
             disposePreloader();
+
+            // Opt-in trial. 3DVista reports "cardboard" for native XR too.
+            if (new URLSearchParams(location.search).get('vrBlend') === '0') return;
+            var root = tour.player.getById('rootPlayer');
+            var viewer = root.getMainViewer();
+            var player = root.MainViewerPanoramaPlayer;
+            var key = 'translationTransitionEnabled';
+            var previous;
+
+            function syncBlend() {
+                if (player.get('viewMode') === 'cardboard') {
+                    if (previous === undefined || viewer.get(key)) previous = viewer.get(key);
+                    if (viewer.get(key)) viewer.set(key, false);
+                } else if (previous !== undefined) {
+                    var restore = previous;
+                    previous = undefined;
+                    viewer.set(key, restore);
+                }
+            }
+
+            player.bind('viewModeChange', syncBlend, root);
+            // A pending skip3DTransitionOnce can restore translation after entry.
+            viewer.bind(key + '_change', syncBlend, root);
+            syncBlend();
         }
 
         function onVirtualTourEnded()
