@@ -249,6 +249,20 @@
     d['data']['translateObjs'] = c;
     d['data']['history'] = {};
     d['scripts']['createQuizConfig'] = createQuizConfig;
+    // Optional fixed-detail comparison. Preload all 24 tiles before exposing the room.
+    if (new URLSearchParams(location.search).get("stable") === "1") {
+        const seen = new WeakSet();
+        function fixDetail(node) {
+            if (!node || typeof node !== "object" || seen.has(node)) return;
+            seen.add(node);
+            if (node.class === "CubicPanoramaFrame" && Array.isArray(node.cube?.levels)) {
+                const level = node.cube.levels.find(l => l.height === 1024 && l.rowCount === 2 && l.colCount === 12);
+                if (level) node.cube.levels = [{...level, tags: ["ondemand", "preload"]}];
+            }
+            Object.values(node).forEach(fixDetail);
+        }
+        fixDetail(d);
+    }
     TDV['PlayerAPI']['defineScript'](d);
 }());
 //# sourceMappingURL=http://localhost:9000/script_device_v2021.2.3.js.map
