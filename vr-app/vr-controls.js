@@ -39,9 +39,9 @@ export class VRControls {
     // Reticle ring shown where active laser hits a waypoint or spatial menu
     const reticleGeom = new THREE.RingGeometry(0.012, 0.022, 24);
     const reticleMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.94,
       depthTest: false,
       side: THREE.DoubleSide,
     });
@@ -61,9 +61,9 @@ export class VRControls {
         new THREE.Vector3(0, 0, -4.5),
       ]);
       const lineMat = new THREE.LineBasicMaterial({
-        color: 0x7dd3fc,
+        color: 0xffffff,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.52,
         depthTest: false,
       });
       const laser = new THREE.Line(lineGeom, lineMat);
@@ -169,7 +169,7 @@ export class VRControls {
     const laser = active.controller.userData.laser;
     if (hit) {
       laser.scale.z = Math.max(0.08, hit.distance / 4.5);
-      laser.material.color.setHex(0x38bdf8);
+      laser.material.color.setHex(0xffffff);
       laser.material.opacity = 0.95;
 
       this.reticle.position.copy(hit.point);
@@ -185,8 +185,8 @@ export class VRControls {
       }
     } else {
       laser.scale.z = 1;
-      laser.material.color.setHex(0x7dd3fc);
-      laser.material.opacity = 0.55;
+      laser.material.color.setHex(0xffffff);
+      laser.material.opacity = 0.45;
       this.reticle.visible = false;
 
       if (this.lastHoverObj) {

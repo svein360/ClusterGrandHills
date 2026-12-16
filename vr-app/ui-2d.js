@@ -152,7 +152,7 @@ export class UI2D {
       svg.setAttribute('viewBox', '0 0 64 64');
       svg.style.left = `${(activePin.x / map.width) * 100}%`;
       svg.style.top = `${(activePin.y / map.height) * 100}%`;
-      svg.innerHTML = `<path d="M32,32 L14,6 A32,32 0 0,1 50,6 Z" fill="rgba(56,189,248,0.45)"/>`;
+      svg.innerHTML = `<path d="M32,32 L14,6 A32,32 0 0,1 50,6 Z" fill="rgba(24,24,27,0.24)"/>`;
       wrap.appendChild(svg);
       this.radarEl = { el: svg, baseAngle: activePin.angle || 0 };
     }

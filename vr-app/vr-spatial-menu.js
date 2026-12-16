@@ -16,11 +16,10 @@ function drawImageCover(ctx, img, x, y, w, h) {
 }
 
 /**
- * High-DPI Interactive 3D Spatial Menu inside Meta Quest 3 VR.
- * Streamlined to 2 core tabs:
+ * Minimalist Frosted-White Semi-Transparent 3D Spatial Menu for Meta Quest 3 VR.
  * - Tab 1: Ruangan (4x2 visual thumbnail cards grouped by unit/floor)
  * - Tab 2: Denah / Floorplan (interactive clickable room pins & live viewing radar)
- * Plus a raised, ergonomic floating dock pill at -16.8° below eye level.
+ * - Raised ergonomic floating dock pill at -16.8° below eye level
  */
 export class VRSpatialMenu {
   constructor(renderer, scene, { tour, onSelectScene, onToggleAudio, onExitVR }) {
@@ -30,7 +29,7 @@ export class VRSpatialMenu {
     this.callbacks = { onSelectScene, onToggleAudio, onExitVR };
 
     this.open = false;
-    this.activeTab = 'rooms'; // 'rooms' | 'map'
+    this.activeTab = 'rooms';
     this.activeGroupIndex = 0;
     this.activeMapIndex = 0;
     this.buttons = [];
@@ -42,7 +41,6 @@ export class VRSpatialMenu {
       cameraYawDeg: 0,
     };
 
-    // Preload room thumbnails for VR room cards
     this.thumbImages = new Map();
     for (const sc of tour.scenes || []) {
       const src = sc.thumbnail || sc.smallThumbnail;
@@ -56,7 +54,6 @@ export class VRSpatialMenu {
       img.src = src;
     }
 
-    // Preload floorplan images
     this.mapImages = new Map();
     for (const m of tour.maps || []) {
       if (!m.image) continue;
@@ -69,7 +66,6 @@ export class VRSpatialMenu {
       img.src = m.image;
     }
 
-    // Main spatial slate canvas
     this.canvas = document.createElement('canvas');
     this.canvas.width = PANEL_W;
     this.canvas.height = PANEL_H;
@@ -92,20 +88,20 @@ export class VRSpatialMenu {
     this.panelMesh.userData = { type: 'vr-menu-panel' };
     scene.add(this.panelMesh);
 
-    // Raised ergonomic floating dock pill (-16.8° below horizon)
+    // Raised ergonomic frosted-white floating dock pill
     this.dockCanvas = document.createElement('canvas');
     this.dockCanvas.width = 560;
-    this.dockCanvas.height = 112;
+    this.dockCanvas.height = 120;
     this.dockTex = new THREE.CanvasTexture(this.dockCanvas);
     this.dockTex.colorSpace = THREE.SRGBColorSpace;
     this.drawDock(false);
 
     this.dockMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.44, 0.44 * (112 / 560)),
+      new THREE.PlaneGeometry(0.44, 0.44 * (120 / 560)),
       new THREE.MeshBasicMaterial({
         map: this.dockTex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         depthTest: false,
         side: THREE.DoubleSide,
       })
@@ -120,19 +116,27 @@ export class VRSpatialMenu {
     const c = this.dockCanvas;
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
-    ctx.fillStyle = hovered ? 'rgba(14, 165, 233, 0.94)' : 'rgba(15, 23, 42, 0.86)';
+
+    ctx.save();
+    ctx.shadowColor = hovered ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 255, 255, 0.6)';
+    ctx.shadowBlur = hovered ? 22 : 14;
+    ctx.fillStyle = hovered ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.72)';
     ctx.beginPath();
-    ctx.roundRect(10, 10, c.width - 20, c.height - 20, 44);
+    ctx.roundRect(18, 18, c.width - 36, c.height - 36, 42);
     ctx.fill();
-    ctx.strokeStyle = hovered ? '#ffffff' : 'rgba(56, 189, 248, 0.85)';
-    ctx.lineWidth = 4;
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(18, 18, c.width - 36, c.height - 36, 42);
     ctx.stroke();
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 32px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillStyle = '#18181b';
+    ctx.font = '600 30px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.open ? 'Tutup Menu' : 'Menu Ruangan & Denah', c.width / 2, c.height / 2 + 2);
+    ctx.fillText(this.open ? 'Tutup Menu' : 'Menu Ruangan & Denah', c.width / 2, c.height / 2 + 1);
     this.dockTex.needsUpdate = true;
   }
 
@@ -184,7 +188,6 @@ export class VRSpatialMenu {
     if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
     forward.normalize();
 
-    // Raised from -0.72m (-28°) to -0.40m (-16.8°) for comfortable Quest 3 viewing & pointing
     const targetPos = camPos.clone().addScaledVector(forward, 1.32);
     targetPos.y = camPos.y - 0.40;
     this.dockMesh.position.lerp(targetPos, 0.08);
@@ -267,23 +270,32 @@ export class VRSpatialMenu {
   addButton({ id, x, y, w, h, label, active = false, accent = false, action }) {
     const ctx = this.ctx;
     const isHov = this.hoverBtnId === id;
+
+    ctx.save();
+    if (active || isHov) {
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+      ctx.shadowBlur = active ? 18 : 12;
+    }
     ctx.fillStyle = active
-      ? '#0284c7'
+      ? 'rgba(255, 255, 255, 0.96)'
       : accent
-        ? isHov ? '#ef4444' : '#b91c1c'
+        ? isHov ? 'rgba(254, 226, 226, 0.94)' : 'rgba(255, 238, 238, 0.72)'
         : isHov
-          ? 'rgba(56, 189, 248, 0.34)'
-          : 'rgba(30, 41, 59, 0.92)';
+          ? 'rgba(255, 255, 255, 0.82)'
+          : 'rgba(255, 255, 255, 0.48)';
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 18);
     ctx.fill();
+    ctx.restore();
 
-    ctx.strokeStyle = active || isHov ? '#7dd3fc' : 'rgba(148, 163, 184, 0.32)';
+    ctx.strokeStyle = active || isHov ? '#ffffff' : 'rgba(255, 255, 255, 0.78)';
     ctx.lineWidth = active || isHov ? 3 : 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 18);
     ctx.stroke();
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '600 26px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillStyle = accent ? '#b91c1c' : active ? '#09090b' : '#27272a';
+    ctx.font = `${active ? '700' : '600'} 25px system-ui, -apple-system, Segoe UI, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const text = label.length > 26 ? `${label.slice(0, 24)}...` : label;
@@ -298,63 +310,70 @@ export class VRSpatialMenu {
 
     ctx.clearRect(0, 0, PANEL_W, PANEL_H);
 
-    // Outer rounded glass slate
-    ctx.fillStyle = 'rgba(11, 17, 30, 0.95)';
+    // Outer semi-transparent frosted white glass panel with soft white glow
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.76)';
     ctx.beginPath();
-    ctx.roundRect(12, 12, PANEL_W - 24, PANEL_H - 24, 34);
+    ctx.roundRect(22, 22, PANEL_W - 44, PANEL_H - 44, 34);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-    ctx.lineWidth = 4;
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(22, 22, PANEL_W - 44, PANEL_H - 44, 34);
     ctx.stroke();
 
     // Header title
     const currentScene = this.tour.scenes.find((s) => s.id === this.state.sceneId);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '700 24px system-ui, sans-serif';
+    ctx.fillStyle = '#52525b';
+    ctx.font = '600 22px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.tour.title.toUpperCase(), 54, 58);
+    ctx.fillText(this.tour.title.toUpperCase(), 60, 68);
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 38px system-ui, sans-serif';
-    ctx.fillText(currentScene?.title || '', 54, 106);
+    ctx.fillStyle = '#18181b';
+    ctx.font = '700 36px system-ui, sans-serif';
+    ctx.fillText(currentScene?.title || '', 60, 114);
 
     // Header right-side quick controls (Audio, Exit VR, Close)
-    let rightX = PANEL_W - 54;
-    const closeW = 136;
+    let rightX = PANEL_W - 60;
+    const closeW = 132;
     rightX -= closeW;
     this.addButton({
       id: 'close',
       x: rightX,
-      y: 44,
+      y: 52,
       w: closeW,
-      h: 68,
+      h: 64,
       label: 'Tutup',
       action: () => this.close(),
     });
 
-    const exitW = 190;
+    const exitW = 186;
     rightX -= exitW + 14;
     this.addButton({
       id: 'exit-vr',
       x: rightX,
-      y: 44,
+      y: 52,
       w: exitW,
-      h: 68,
+      h: 64,
       label: 'Keluar VR',
       accent: true,
       action: () => this.callbacks.onExitVR?.(),
     });
 
     if (this.tour.audio) {
-      const audioW = 200;
+      const audioW = 196;
       rightX -= audioW + 14;
       this.addButton({
         id: 'audio-toggle',
         x: rightX,
-        y: 44,
+        y: 52,
         w: audioW,
-        h: 68,
+        h: 64,
         label: this.state.audioOn ? 'Audio: On' : 'Audio: Off',
         active: this.state.audioOn,
         action: () => this.callbacks.onToggleAudio?.(),
@@ -369,10 +388,10 @@ export class VRSpatialMenu {
     tabs.forEach((t, idx) => {
       this.addButton({
         id: `tab-${t.id}`,
-        x: 54 + idx * 365,
-        y: 154,
-        w: 345,
-        h: 68,
+        x: 60 + idx * 355,
+        y: 160,
+        w: 338,
+        h: 64,
         label: t.label,
         active: this.activeTab === t.id,
         action: () => {
@@ -395,15 +414,15 @@ export class VRSpatialMenu {
     const groups = this.tour.groups || [];
 
     // Group selector pills
-    let gx = 54;
+    let gx = 60;
     groups.forEach((g, idx) => {
-      const w = Math.min(310, Math.max(195, g.label.length * 15 + 48));
+      const w = Math.min(306, Math.max(190, g.label.length * 15 + 48));
       this.addButton({
         id: `grp-${idx}`,
         x: gx,
-        y: 248,
+        y: 250,
         w,
-        h: 60,
+        h: 58,
         label: g.label,
         active: idx === this.activeGroupIndex,
         action: () => {
@@ -416,14 +435,14 @@ export class VRSpatialMenu {
     const activeGroup = groups[this.activeGroupIndex];
     const items = activeGroup?.items || [];
 
-    // 4-column x 2-row visual thumbnail card grid (fits up to 8 rooms cleanly)
+    // 4-column x 2-row visual thumbnail card grid
     const cols = 4;
-    const gap = 24;
-    const startX = 54;
+    const gap = 22;
+    const startX = 60;
     const startY = 336;
     const cardW = Math.floor((PANEL_W - startX * 2 - gap * (cols - 1)) / cols);
-    const cardH = 304;
-    const imgH = 222;
+    const cardH = 300;
+    const imgH = 220;
     const radius = 20;
 
     items.slice(0, 8).forEach((item, idx) => {
@@ -435,50 +454,48 @@ export class VRSpatialMenu {
       const isActive = item.sceneId === this.state.sceneId;
       const isHov = this.hoverBtnId === btnId;
 
-      // Card container
       ctx.save();
+      if (isActive || isHov) {
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+        ctx.shadowBlur = 18;
+      }
       ctx.beginPath();
       ctx.roundRect(x, y, cardW, cardH, radius);
       ctx.fillStyle = isActive
-        ? 'rgba(2, 132, 199, 0.35)'
+        ? 'rgba(255, 255, 255, 0.96)'
         : isHov
-          ? 'rgba(30, 58, 95, 0.95)'
-          : 'rgba(22, 33, 52, 0.96)';
+          ? 'rgba(255, 255, 255, 0.88)'
+          : 'rgba(255, 255, 255, 0.66)';
       ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, cardW, cardH, radius);
       ctx.clip();
 
-      // Thumbnail area
       const thumbImg = this.thumbImages.get(item.sceneId);
       if (thumbImg) {
         drawImageCover(ctx, thumbImg, x, y, cardW, imgH);
       } else {
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = 'rgba(228, 228, 231, 0.8)';
         ctx.fillRect(x, y, cardW, imgH);
       }
 
-      // Subtle bottom gradient on image for depth
-      const grad = ctx.createLinearGradient(x, y + imgH - 64, x, y + imgH);
-      grad.addColorStop(0, 'rgba(11, 17, 30, 0)');
-      grad.addColorStop(1, 'rgba(11, 17, 30, 0.72)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y + imgH - 64, cardW, 64);
-
-      // Active room badge
       if (isActive) {
-        ctx.fillStyle = '#0284c7';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
         ctx.beginPath();
-        ctx.roundRect(x + 14, y + 14, 96, 36, 12);
+        ctx.roundRect(x + 14, y + 14, 92, 34, 12);
         ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 20px system-ui, sans-serif';
+        ctx.fillStyle = '#18181b';
+        ctx.font = '700 18px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('AKTIF', x + 62, y + 33);
+        ctx.fillText('AKTIF', x + 60, y + 32);
       }
 
-      // Room label footer
-      ctx.fillStyle = isActive ? '#e0f2fe' : '#f8fafc';
-      ctx.font = '700 25px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.fillStyle = isActive ? '#09090b' : '#27272a';
+      ctx.font = `${isActive ? '700' : '600'} 24px system-ui, -apple-system, Segoe UI, sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       const label = item.label.length > 22 ? `${item.label.slice(0, 20)}...` : item.label;
@@ -486,14 +503,9 @@ export class VRSpatialMenu {
 
       ctx.restore();
 
-      // Crisp border around card
       ctx.beginPath();
       ctx.roundRect(x, y, cardW, cardH, radius);
-      ctx.strokeStyle = isActive
-        ? '#38bdf8'
-        : isHov
-          ? '#7dd3fc'
-          : 'rgba(148, 163, 184, 0.3)';
+      ctx.strokeStyle = isActive || isHov ? '#ffffff' : 'rgba(255, 255, 255, 0.82)';
       ctx.lineWidth = isActive || isHov ? 4 : 2;
       ctx.stroke();
 
@@ -517,10 +529,10 @@ export class VRSpatialMenu {
     maps.forEach((m, idx) => {
       this.addButton({
         id: `map-${m.id}`,
-        x: 54 + idx * 295,
-        y: 248,
-        w: 280,
-        h: 60,
+        x: 60 + idx * 290,
+        y: 250,
+        w: 276,
+        h: 58,
         label: m.label,
         active: idx === this.activeMapIndex,
         action: () => {
@@ -532,20 +544,20 @@ export class VRSpatialMenu {
     const map = maps[this.activeMapIndex];
     if (!map) return;
 
-    const boxX = 54;
-    const boxY = 332;
-    const boxW = PANEL_W - 108;
-    const boxH = PANEL_H - 384;
+    const boxX = 60;
+    const boxY = 334;
+    const boxW = PANEL_W - 120;
+    const boxH = PANEL_H - 392;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, 20);
     ctx.fill();
 
     const img = this.mapImages.get(map.id);
     if (!img) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '500 30px system-ui, sans-serif';
+      ctx.fillStyle = '#52525b';
+      ctx.font = '500 28px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('Memuat gambar denah...', boxX + boxW / 2, boxY + boxH / 2);
       return;
@@ -567,7 +579,7 @@ export class VRSpatialMenu {
 
       if (isCurrent) {
         const rad = ((this.state.cameraYawDeg + (pin.angle || 0) - 90) * Math.PI) / 180;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.38)';
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.22)';
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.arc(px, py, 64, rad - 0.45, rad + 0.45);
@@ -575,13 +587,19 @@ export class VRSpatialMenu {
         ctx.fill();
       }
 
-      ctx.fillStyle = isCurrent ? '#38bdf8' : isHov ? '#fbbf24' : '#ef4444';
+      ctx.save();
+      if (isCurrent || isHov) {
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.95)';
+        ctx.shadowBlur = 14;
+      }
+      ctx.fillStyle = isCurrent ? '#ffffff' : isHov ? '#52525b' : '#27272a';
       ctx.beginPath();
-      ctx.arc(px, py, isCurrent || isHov ? 20 : 15, 0, Math.PI * 2);
+      ctx.arc(px, py, isCurrent || isHov ? 19 : 14, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = isCurrent ? '#18181b' : '#ffffff';
       ctx.lineWidth = 4;
       ctx.stroke();
+      ctx.restore();
 
       this.buttons.push({
         id: btnId,

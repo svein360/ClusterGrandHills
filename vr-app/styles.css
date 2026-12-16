@@ -10,8 +10,8 @@ html, body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: #0b111e;
-  color: #f8fafc;
+  background: #f4f4f5;
+  color: #18181b;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -33,14 +33,15 @@ html, body {
   cursor: pointer;
 }
 
-/* Loading bar at very top - never flashes or blocks current room */
+/* Minimal white glowing loading hairline */
 #loading-bar {
   position: fixed;
   top: 0;
   left: 0;
-  height: 3px;
+  height: 2px;
   width: 0%;
-  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  background: #ffffff;
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.95);
   z-index: 50;
   opacity: 0;
   transition: width 0.16s ease, opacity 0.25s ease;
@@ -54,9 +55,9 @@ html, body {
 /* Top HUD bar */
 .hud-top {
   position: fixed;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: 16px;
+  left: 16px;
+  right: 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -67,10 +68,11 @@ html, body {
 
 .hud-brand {
   pointer-events: auto;
-  background: rgba(11, 17, 30, 0.78);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: 0 4px 24px rgba(255, 255, 255, 0.3), 0 2px 10px rgba(0, 0, 0, 0.06);
   border-radius: 14px;
   padding: 10px 16px;
   max-width: 48vw;
@@ -78,15 +80,16 @@ html, body {
 
 .hud-tour-name {
   font-size: 11px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #38bdf8;
-  font-weight: 700;
+  color: #52525b;
+  font-weight: 600;
 }
 
 .hud-scene-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
+  color: #18181b;
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -104,57 +107,66 @@ html, body {
 
 .hud-btn {
   appearance: none;
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  background: rgba(15, 23, 42, 0.82);
-  backdrop-filter: blur(12px);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 2px 16px rgba(255, 255, 255, 0.25), 0 1px 6px rgba(0, 0, 0, 0.05);
+  color: #18181b;
   font-size: 13px;
   font-weight: 600;
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 10px 15px;
+  border-radius: 999px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
 
 .hud-btn:hover {
-  background: rgba(30, 41, 59, 0.95);
-  border-color: #38bdf8;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.65), 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 .hud-btn.active {
-  background: #0284c7;
-  border-color: #7dd3fc;
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #ffffff;
+  color: #09090b;
+  box-shadow: 0 0 22px rgba(255, 255, 255, 0.8), 0 2px 10px rgba(0, 0, 0, 0.08);
 }
 
 .hud-btn.vr-primary {
-  background: linear-gradient(135deg, #0284c7, #2563eb);
-  border-color: #7dd3fc;
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #ffffff;
+  color: #09090b;
+  font-weight: 700;
   padding: 10px 18px;
-  box-shadow: 0 4px 18px rgba(2, 132, 199, 0.45);
+  box-shadow: 0 0 22px rgba(255, 255, 255, 0.7), 0 2px 10px rgba(0, 0, 0, 0.08);
 }
 
 .hud-btn.vr-primary:hover {
-  filter: brightness(1.1);
+  background: #ffffff;
+  box-shadow: 0 0 28px rgba(255, 255, 255, 0.95), 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .hud-btn.vr-primary:disabled {
-  opacity: 0.55;
+  background: rgba(255, 255, 255, 0.45);
+  color: #52525b;
+  box-shadow: none;
   cursor: not-allowed;
-  filter: grayscale(0.4);
 }
 
-/* Side Drawer (Rooms & Calibration) */
+/* Side Drawer (Rooms) */
 .drawer {
   position: fixed;
-  top: 78px;
-  left: 14px;
-  bottom: 14px;
-  width: min(340px, calc(100vw - 28px));
-  background: rgba(11, 17, 30, 0.88);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 16px;
+  top: 82px;
+  left: 16px;
+  bottom: 16px;
+  width: min(340px, calc(100vw - 32px));
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 8px 32px rgba(255, 255, 255, 0.3), 0 4px 18px rgba(0, 0, 0, 0.08);
+  border-radius: 20px;
   z-index: 25;
   display: flex;
   flex-direction: column;
@@ -169,13 +181,14 @@ html, body {
 }
 
 .drawer-header {
-  padding: 12px 14px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.7);
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-weight: 700;
   font-size: 14px;
+  color: #18181b;
 }
 
 .drawer-body {
@@ -190,8 +203,8 @@ html, body {
 .group-title {
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #38bdf8;
+  letter-spacing: 0.06em;
+  color: #52525b;
   font-weight: 700;
   margin-bottom: 6px;
 }
@@ -204,18 +217,27 @@ html, body {
 
 .room-card {
   position: relative;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 2px solid transparent;
-  background: #1e293b;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.62);
   cursor: pointer;
   padding: 0;
   text-align: left;
-  color: #f8fafc;
+  color: #18181b;
+  transition: background 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+
+.room-card:hover {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: #ffffff;
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.7);
 }
 
 .room-card.active {
-  border-color: #38bdf8;
+  background: rgba(255, 255, 255, 0.98);
+  border-color: #ffffff;
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .room-card img {
@@ -227,7 +249,7 @@ html, body {
 
 .room-card span {
   display: block;
-  padding: 6px 8px;
+  padding: 7px 8px;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -238,13 +260,15 @@ html, body {
 /* Floorplan Panel */
 .map-panel {
   position: fixed;
-  right: 14px;
-  bottom: 14px;
-  width: min(380px, calc(100vw - 28px));
-  background: rgba(11, 17, 30, 0.88);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(380px, calc(100vw - 32px));
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 8px 32px rgba(255, 255, 255, 0.3), 0 4px 18px rgba(0, 0, 0, 0.08);
+  border-radius: 20px;
   z-index: 25;
   overflow: hidden;
   transition: transform 0.22s ease, opacity 0.22s ease;
@@ -264,21 +288,22 @@ html, body {
 }
 
 .map-tab {
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(30, 41, 59, 0.8);
-  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.48);
+  color: #3f3f46;
   font-size: 11px;
   font-weight: 600;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .map-tab.active {
-  background: #0284c7;
-  color: #fff;
-  border-color: #7dd3fc;
+  background: rgba(255, 255, 255, 0.96);
+  color: #09090b;
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.75);
 }
 
 .map-stage {
@@ -290,8 +315,8 @@ html, body {
 .map-canvas-wrap {
   position: relative;
   width: 100%;
-  background: #0f172a;
-  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.52);
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -303,12 +328,12 @@ html, body {
 
 .map-pin {
   position: absolute;
-  width: 16px;
-  height: 16px;
-  margin-left: -8px;
-  margin-top: -8px;
+  width: 15px;
+  height: 15px;
+  margin-left: -7.5px;
+  margin-top: -7.5px;
   border-radius: 50%;
-  background: #ef4444;
+  background: #27272a;
   border: 2px solid #ffffff;
   cursor: pointer;
   padding: 0;
@@ -317,13 +342,14 @@ html, body {
 }
 
 .map-pin:hover {
-  transform: scale(1.3);
+  transform: scale(1.28);
 }
 
 .map-pin.active {
-  background: #38bdf8;
-  transform: scale(1.25);
-  box-shadow: 0 0 12px #38bdf8;
+  background: #ffffff;
+  border-color: #18181b;
+  transform: scale(1.28);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.95);
 }
 
 .map-radar {
@@ -338,15 +364,19 @@ html, body {
 
 .toast {
   position: fixed;
-  bottom: 20px;
+  bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 24px rgba(255, 255, 255, 0.5), 0 2px 10px rgba(0, 0, 0, 0.08);
+  color: #18181b;
   padding: 10px 18px;
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 13px;
+  font-weight: 500;
   z-index: 40;
   max-width: min(520px, calc(100vw - 32px));
   text-align: center;

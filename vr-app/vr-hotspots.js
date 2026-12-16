@@ -120,35 +120,43 @@ function createWaypointTexture() {
   const cx = size / 2;
   const cy = size / 2;
 
-  const grad = ctx.createRadialGradient(cx, cy, 32, cx, cy, 120);
-  grad.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
-  grad.addColorStop(0.65, 'rgba(14, 165, 233, 0.22)');
-  grad.addColorStop(1, 'rgba(14, 165, 233, 0.0)');
+  // Soft pure white outer glow (no dark background)
+  const grad = ctx.createRadialGradient(cx, cy, 44, cx, cy, 122);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+  grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 122, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+  // Translucent frosted white center disc
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
   ctx.beginPath();
-  ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 66, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 10;
+  // Crisp thin white ring
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.lineWidth = 7;
   ctx.beginPath();
-  ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 66, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 14;
+  // Clean pure white chevron with subtle shadow for bright floors
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+  ctx.shadowBlur = 8;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 12;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(cx - 28, cy + 12);
-  ctx.lineTo(cx, cy - 18);
-  ctx.lineTo(cx + 28, cy + 12);
+  ctx.moveTo(cx - 26, cy + 12);
+  ctx.lineTo(cx, cy - 16);
+  ctx.lineTo(cx + 26, cy + 12);
   ctx.stroke();
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -159,25 +167,32 @@ function createWaypointTexture() {
 function createLabelTexture(text) {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 108;
+  c.height = 112;
   const ctx = c.getContext('2d');
 
   const r = 34;
-  const x = 14;
-  const y = 14;
-  const w = c.width - 28;
-  const h = c.height - 28;
-  ctx.fillStyle = 'rgba(11, 17, 30, 0.94)';
+  const x = 18;
+  const y = 18;
+  const w = c.width - 36;
+  const h = c.height - 36;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.72)';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
   ctx.fill();
+  ctx.restore();
 
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
   ctx.stroke();
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 30px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillStyle = '#18181b';
+  ctx.font = '600 29px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const trimmed = text.length > 26 ? `${text.slice(0, 24)}...` : text;
