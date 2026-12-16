@@ -54,7 +54,7 @@ export class CubemapManager {
     this.maxCacheEntries = 6;
 
     this.pendingSwapJob = null;
-    this.quality = 'balanced';
+    this.quality = 'ultra';
     this.baseUrl = new URL('./', window.location.href).href;
 
     this.worker.onerror = (err) => {

@@ -1,5 +1,116 @@
 import * as THREE from './vendor/three.module.min.js';
 
+function normYawDiff(deg) {
+  return ((((deg + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Iterative elliptical angular de-confliction solver.
+ * Separates tightly clustered corridor/doorway waypoints (e.g., 4 doors within 10°)
+ * so discs never overlap while keeping isolated waypoints at their exact 0° anchor.
+ */
+export function resolveWaypointLayout(waypoints, { minYaw = 9.5, minPitch = 8.5, iterations = 28 } = {}) {
+  const nodes = (waypoints || []).map((wp, idx) => ({
+    waypoint: wp,
+    origYaw: Number(wp.yaw || 0),
+    origPitch: Number(wp.pitch || -20),
+    yaw: Number(wp.yaw || 0),
+    pitch: Number(wp.pitch || -20),
+    idx,
+  }));
+
+  if (nodes.length <= 1) {
+    return nodes.map((n) => ({ ...n, nearestDeg: 180 }));
+  }
+
+  for (let iter = 0; iter < iterations; iter++) {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        let dy = normYawDiff(b.yaw - a.yaw);
+        let dp = b.pitch - a.pitch;
+
+        // Deterministic tie-breaker if two waypoints sit on identical coordinates
+        if (Math.abs(dy) < 0.01 && Math.abs(dp) < 0.01) {
+          dy = 0.5;
+          dp = 0.25;
+        }
+
+        const nx = dy / minYaw;
+        const ny = dp / minPitch;
+        const dist = Math.hypot(nx, ny);
+        if (dist < 1.0) {
+          const overlap = (1.0 - dist) * 0.54;
+          const ux = nx / dist;
+          const uy = ny / dist;
+          const pushYaw = ux * overlap * minYaw;
+          const pushPitch = uy * overlap * minPitch;
+
+          a.yaw -= pushYaw;
+          b.yaw += pushYaw;
+          a.pitch -= pushPitch;
+          b.pitch += pushPitch;
+        }
+      }
+    }
+
+    // Gentle attraction back toward original doorway direction + safe bounds
+    for (const n of nodes) {
+      const pullYaw = normYawDiff(n.origYaw - n.yaw) * 0.06;
+      const pullPitch = (n.origPitch - n.pitch) * 0.06;
+      n.yaw += pullYaw;
+      n.pitch += pullPitch;
+
+      // Clamp max drift from anchor so arrows remain clearly tied to their doorway
+      const driftYaw = normYawDiff(n.yaw - n.origYaw);
+      if (Math.abs(driftYaw) > 16) {
+        n.yaw = n.origYaw + Math.sign(driftYaw) * 16;
+      }
+      const driftPitch = n.pitch - n.origPitch;
+      if (Math.abs(driftPitch) > 13) {
+        n.pitch = n.origPitch + Math.sign(driftPitch) * 13;
+      }
+      n.pitch = THREE.MathUtils.clamp(n.pitch, -68, 35);
+    }
+  }
+
+  // Final pass without spring pull to guarantee strict minimum separation
+  for (let pass = 0; pass < 8; pass++) {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const dy = normYawDiff(b.yaw - a.yaw);
+        const dp = b.pitch - a.pitch;
+        const nx = dy / minYaw;
+        const ny = dp / minPitch;
+        const dist = Math.hypot(nx, ny);
+        if (dist < 1.0 && dist > 0.0001) {
+          const overlap = (1.0 - dist) * 0.52;
+          const pushYaw = (nx / dist) * overlap * minYaw;
+          const pushPitch = (ny / dist) * overlap * minPitch;
+          a.yaw -= pushYaw;
+          b.yaw += pushYaw;
+          a.pitch = THREE.MathUtils.clamp(a.pitch - pushPitch, -68, 35);
+          b.pitch = THREE.MathUtils.clamp(b.pitch + pushPitch, -68, 35);
+        }
+      }
+    }
+  }
+
+  // Compute nearest neighbor angular distance for adaptive compact icon scaling
+  return nodes.map((n, i) => {
+    let nearest = 180;
+    for (let j = 0; j < nodes.length; j++) {
+      if (i === j) continue;
+      const d = Math.hypot(normYawDiff(nodes[j].yaw - n.yaw), nodes[j].pitch - n.pitch);
+      if (d < nearest) nearest = d;
+    }
+    return { ...n, nearestDeg: nearest };
+  });
+}
+
 function createWaypointTexture() {
   const size = 256;
   const c = document.createElement('canvas');
@@ -9,7 +120,6 @@ function createWaypointTexture() {
   const cx = size / 2;
   const cy = size / 2;
 
-  // Soft outer glow
   const grad = ctx.createRadialGradient(cx, cy, 32, cx, cy, 120);
   grad.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
   grad.addColorStop(0.65, 'rgba(14, 165, 233, 0.22)');
@@ -19,20 +129,17 @@ function createWaypointTexture() {
   ctx.arc(cx, cy, 120, 0, Math.PI * 2);
   ctx.fill();
 
-  // Dark glass center disc
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
   ctx.beginPath();
   ctx.arc(cx, cy, 68, 0, Math.PI * 2);
   ctx.fill();
 
-  // Crisp bright ring
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 10;
   ctx.beginPath();
   ctx.arc(cx, cy, 68, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Upward navigation chevron
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 14;
   ctx.lineCap = 'round';
@@ -52,26 +159,25 @@ function createWaypointTexture() {
 function createLabelTexture(text) {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 112;
+  c.height = 108;
   const ctx = c.getContext('2d');
 
-  // Rounded pill background
   const r = 34;
-  const x = 16;
-  const y = 16;
-  const w = c.width - 32;
-  const h = c.height - 32;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  const x = 14;
+  const y = 14;
+  const w = c.width - 28;
+  const h = c.height - 28;
+  ctx.fillStyle = 'rgba(11, 17, 30, 0.94)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
   ctx.lineWidth = 4;
   ctx.stroke();
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '600 32px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.font = '700 30px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const trimmed = text.length > 26 ? `${text.slice(0, 24)}...` : text;
@@ -96,19 +202,23 @@ export class WaypointManager {
   setWaypoints(waypoints, roomShell) {
     this.clear();
 
-    for (const wp of waypoints || []) {
-      const pos = roomShell.projectRayPoint(wp.yaw, wp.pitch);
+    const layout = resolveWaypointLayout(waypoints);
+
+    for (const node of layout) {
+      const wp = node.waypoint;
+      const pos = roomShell.projectRayPoint(node.yaw, node.pitch);
       const holder = new THREE.Group();
       holder.position.copy(pos);
 
-      // Scale comfortably with distance so angular size stays consistent
+      // Compact adaptive sizing for tight corridor clusters (< 18° neighbor distance)
       const dist = Math.max(1.2, pos.length());
-      const baseScale = THREE.MathUtils.clamp(dist * 0.145, 0.22, 0.44);
+      const crowdFactor = node.nearestDeg < 18 ? 0.74 : 0.92;
+      const baseScale = THREE.MathUtils.clamp(dist * 0.135 * crowdFactor, 0.17, 0.36);
 
       const discMat = new THREE.MeshBasicMaterial({
         map: this.iconTex,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.92,
         depthTest: false,
         side: THREE.DoubleSide,
       });
@@ -117,40 +227,43 @@ export class WaypointManager {
       disc.userData = { type: 'waypoint', waypoint: wp, holder };
       holder.add(disc);
 
-      // Floating destination room label above the marker
+      // Hover-reveal room name tooltip (hidden by default to eliminate visual clutter/overlap)
       const labelTex = createLabelTexture(wp.targetTitle || wp.targetSceneId);
       const labelMat = new THREE.MeshBasicMaterial({
         map: labelTex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0,
         depthTest: false,
         side: THREE.DoubleSide,
       });
-      const labelW = baseScale * 2.6;
-      const labelH = labelW * (112 / 512);
+      const labelW = Math.max(0.56, baseScale * 2.5);
+      const labelH = labelW * (108 / 512);
       const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(labelW, labelH), labelMat);
-      labelMesh.position.set(0, baseScale * 0.78, 0);
-      labelMesh.renderOrder = 21;
-      labelMesh.userData = { type: 'waypoint', waypoint: wp, holder };
+      labelMesh.position.set(0, baseScale * 0.85, 0.02);
+      labelMesh.renderOrder = 35;
+      labelMesh.visible = false;
       holder.add(labelMesh);
 
       this.group.add(holder);
       this.items.push({
         waypoint: wp,
+        resolvedYaw: node.yaw,
+        resolvedPitch: node.pitch,
         holder,
         disc,
         labelMesh,
         labelTex,
-        baseScale: 1,
         currentScale: 1,
+        labelAlpha: 0,
       });
-      this.hitTargets.push(disc, labelMesh);
+      // Only disc receives raycast hits so hidden labels never intercept neighboring arrows
+      this.hitTargets.push(disc);
     }
   }
 
   reposition(roomShell) {
     for (const item of this.items) {
-      const pos = roomShell.projectRayPoint(item.waypoint.yaw, item.waypoint.pitch);
+      const pos = roomShell.projectRayPoint(item.resolvedYaw, item.resolvedPitch);
       item.holder.position.copy(pos);
     }
   }
@@ -165,20 +278,29 @@ export class WaypointManager {
     this.group.visible = vis > 0.02;
     for (const item of this.items) {
       const isHov = item.waypoint.id === this.hovered;
-      item.disc.material.opacity = vis * (isHov ? 1.0 : 0.92);
-      item.labelMesh.material.opacity = vis * (isHov ? 1.0 : 0.82);
+      item.disc.material.opacity = vis * (isHov ? 1.0 : 0.9);
+      item.labelMesh.material.opacity = vis * item.labelAlpha;
     }
   }
 
   update(cameraWorldPos, timeSec) {
-    const pulse = 1 + Math.sin(timeSec * 3.0) * 0.04;
+    const pulse = 1 + Math.sin(timeSec * 3.0) * 0.035;
+    const vis = 1 - this.fade;
+
     for (const item of this.items) {
-      // Billboard cleanly toward viewer eye position
       item.holder.lookAt(cameraWorldPos);
       const isHov = item.waypoint.id === this.hovered;
+
       const targetScale = isHov ? 1.24 : pulse;
-      item.currentScale += (targetScale - item.currentScale) * 0.18;
+      item.currentScale += (targetScale - item.currentScale) * 0.2;
       item.holder.scale.setScalar(item.currentScale);
+
+      // Elevate hovered arrow & smoothly reveal its room label in front of neighbors
+      item.disc.renderOrder = isHov ? 30 : 20;
+      const targetAlpha = isHov ? 1.0 : 0.0;
+      item.labelAlpha += (targetAlpha - item.labelAlpha) * 0.24;
+      item.labelMesh.visible = item.labelAlpha > 0.02;
+      item.labelMesh.material.opacity = vis * item.labelAlpha;
     }
   }
 

@@ -6,23 +6,18 @@ import { VRControls } from './vr-controls.js';
 import { VRSpatialMenu } from './vr-spatial-menu.js';
 import { UI2D } from './ui-2d.js';
 
-const STORAGE_PREFIX = 'svein360_vr_cal_v1_';
-
 class Quest3TourApp {
   constructor(tour) {
     this.tour = tour;
     this.sceneMap = new Map(tour.scenes.map((s) => [s.id, s]));
-    this.storageKey = STORAGE_PREFIX + tour.repoName;
-    this.savedCalibration = this.loadSavedCalibration();
 
-    const params = new URLSearchParams(window.location.search);
-    this.projectionMode = params.get('mode') === 'classic-skybox' ? 'classic-skybox' : 'room-scale';
-    this.turnMode = params.get('turn') || this.savedCalibration.turnMode || 'snap30';
-    this.quality = params.get('quality') || this.savedCalibration.quality || 'balanced';
+    // Locked optimal Quest 3 defaults
+    this.projectionMode = 'room-scale';
+    this.turnMode = 'snap30';
+    this.quality = 'ultra';
 
     this.currentScene = null;
     this.currentReqId = null;
-    this.isTransitioning = false;
     this.fade = 0;
     this.fadeAnim = null;
 
@@ -51,31 +46,17 @@ class Quest3TourApp {
     this.initDesktopInput();
     this.checkVRSupport();
 
+    const params = new URLSearchParams(window.location.search);
     const startId = params.get('scene');
-    const initialScene = this.sceneMap.get(startId) || this.sceneMap.get(tour.defaultSceneId) || tour.scenes[0];
+    const initialScene =
+      this.sceneMap.get(startId) || this.sceneMap.get(tour.defaultSceneId) || tour.scenes[0];
     this.loadScene(initialScene.id, { instant: true });
 
     this.lastFrameTime = performance.now();
     this.renderer.setAnimationLoop((now) => this.renderFrame(now));
   }
 
-  loadSavedCalibration() {
-    try {
-      return JSON.parse(localStorage.getItem(this.storageKey) || '{}');
-    } catch {
-      return {};
-    }
-  }
-
-  saveCalibration() {
-    try {
-      localStorage.setItem(this.storageKey, JSON.stringify(this.savedCalibration));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
-
-  getSceneCalibration(scene) {
+  getSceneGeometry(scene) {
     const base = scene.roomGeometry || {
       captureHeight: 1.68,
       viewerEyeHeight: 1.5,
@@ -83,19 +64,11 @@ class Quest3TourApp {
       ceilingHeight: 3.0,
       filletRatio: 0.3,
     };
-    const overrides = this.savedCalibration.scenes?.[scene.id] || {};
-    const roomScale = THREE.MathUtils.clamp(overrides.roomScale ?? 1.0, 0.6, 1.6);
-    const viewerEyeHeight = THREE.MathUtils.clamp(
-      overrides.viewerEyeHeight ?? base.viewerEyeHeight,
-      0.85,
-      3.4
-    );
     return {
       captureHeight: base.captureHeight,
-      viewerEyeHeight,
-      roomScale,
-      roomRadius: base.roomRadius * roomScale,
-      ceilingHeight: base.ceilingHeight * Math.min(1.25, Math.max(0.85, roomScale)),
+      viewerEyeHeight: base.viewerEyeHeight,
+      roomRadius: base.roomRadius,
+      ceilingHeight: base.ceilingHeight,
       filletRatio: base.filletRatio ?? 0.3,
     };
   }
@@ -113,7 +86,7 @@ class Quest3TourApp {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.xr.enabled = true;
-    // Anchored `local` reference space prevents Meta Quest Guardian floor drift from making POV float
+    // Anchored `local` reference space prevents Meta Quest Guardian floor drift
     this.renderer.xr.setReferenceSpaceType('local');
     // Sharp Quest 3 pancake lens clarity while staying well under 11.1ms @ 90Hz
     this.renderer.xr.setFramebufferScaleFactor(1.25);
@@ -148,30 +121,6 @@ class Quest3TourApp {
     this.vrMenu = new VRSpatialMenu(this.renderer, this.scene, {
       tour: this.tour,
       onSelectScene: (id) => this.loadScene(id),
-      onAdjustEyeHeight: (delta) => {
-        if (!this.currentScene) return;
-        const cal = this.getSceneCalibration(this.currentScene);
-        this.applySceneOverride({ viewerEyeHeight: cal.viewerEyeHeight + delta });
-      },
-      onAdjustRoomScale: (delta) => {
-        if (!this.currentScene) return;
-        const cal = this.getSceneCalibration(this.currentScene);
-        this.applySceneOverride({ roomScale: cal.roomScale + delta });
-      },
-      onResetCalibration: () => this.resetCurrentSceneCalibration(),
-      onToggleProjectionMode: () => {
-        this.setProjectionMode(this.projectionMode === 'room-scale' ? 'classic-skybox' : 'room-scale');
-      },
-      onCycleTurnMode: () => {
-        const order = ['snap30', 'snap15', 'snap45', 'smooth', 'off'];
-        const next = order[(order.indexOf(this.turnMode) + 1) % order.length];
-        this.setTurnMode(next);
-      },
-      onCycleQuality: () => {
-        const order = ['balanced', 'ultra', 'fast'];
-        const next = order[(order.indexOf(this.quality) + 1) % order.length];
-        this.setQuality(next);
-      },
       onToggleAudio: () => this.toggleAudio(),
       onExitVR: () => this.renderer.xr.getSession()?.end(),
     });
@@ -182,8 +131,8 @@ class Quest3TourApp {
       this.camera.position.set(0, 0, 0);
       this.camera.rotation.set(0, 0, 0);
       if (this.currentScene) {
-        const cal = this.getSceneCalibration(this.currentScene);
-        this.vrControls.setEyeHeight(cal.viewerEyeHeight);
+        const geom = this.getSceneGeometry(this.currentScene);
+        this.vrControls.setEyeHeight(geom.viewerEyeHeight);
         this.vrControls.setYawDeg(this.desktopYaw);
       }
       this.ui.setVRButtonState({ supported: true, presenting: true });
@@ -211,12 +160,6 @@ class Quest3TourApp {
       onSelectScene: (id) => this.loadScene(id),
       onToggleAudio: () => this.toggleAudio(),
       onEnterVR: () => this.enterVR(),
-      onSetEyeHeight: (val) => this.applySceneOverride({ viewerEyeHeight: val }),
-      onSetRoomScale: (val) => this.applySceneOverride({ roomScale: val }),
-      onSetProjectionMode: (mode) => this.setProjectionMode(mode),
-      onSetTurnMode: (mode) => this.setTurnMode(mode),
-      onSetQuality: (q) => this.setQuality(q),
-      onResetCalibration: () => this.resetCurrentSceneCalibration(),
     });
   }
 
@@ -282,82 +225,10 @@ class Quest3TourApp {
     this.vrMenu.updateState({ audioOn: this.audioPlaying });
   }
 
-  applySceneOverride(partial) {
-    if (!this.currentScene) return;
-    this.savedCalibration.scenes = this.savedCalibration.scenes || {};
-    this.savedCalibration.scenes[this.currentScene.id] = {
-      ...(this.savedCalibration.scenes[this.currentScene.id] || {}),
-      ...partial,
-    };
-    this.saveCalibration();
-    this.syncRoomCalibration();
-  }
-
-  resetCurrentSceneCalibration() {
-    if (!this.currentScene) return;
-    if (this.savedCalibration.scenes) {
-      delete this.savedCalibration.scenes[this.currentScene.id];
-      this.saveCalibration();
-    }
-    this.syncRoomCalibration();
-  }
-
-  setProjectionMode(mode) {
-    this.projectionMode = mode;
-    this.syncRoomCalibration();
-  }
-
-  setTurnMode(mode) {
-    this.turnMode = mode;
-    this.savedCalibration.turnMode = mode;
-    this.saveCalibration();
-    this.vrControls.setTurnMode(mode);
-    this.syncCalibrationUI();
-  }
-
-  setQuality(quality) {
-    this.quality = quality;
-    this.savedCalibration.quality = quality;
-    this.saveCalibration();
-    this.cubemaps.setQuality(quality);
-    this.syncCalibrationUI();
-    if (this.currentScene) {
-      this.loadScene(this.currentScene.id, { preserveOrientation: true });
-    }
-  }
-
-  syncRoomCalibration() {
-    if (!this.currentScene) return;
-    const cal = this.getSceneCalibration(this.currentScene);
-    this.roomShell.updateGeometry(cal, this.projectionMode);
-    this.vrControls.setEyeHeight(cal.viewerEyeHeight);
-    this.waypoints.reposition(this.roomShell);
-    this.syncCalibrationUI();
-  }
-
-  syncCalibrationUI() {
-    if (!this.currentScene) return;
-    const cal = this.getSceneCalibration(this.currentScene);
-    const state = {
-      sceneId: this.currentScene.id,
-      eyeHeight: cal.viewerEyeHeight,
-      roomScale: cal.roomScale,
-      projectionMode: this.projectionMode,
-      turnMode: this.turnMode,
-      quality: this.quality,
-      audioOn: this.audioPlaying,
-    };
-    this.ui.setCalibration(state);
-    this.vrMenu.updateState(state);
-  }
-
   /**
-   * Zero-Flicker Atomic Scene Loader:
-   * 1. Current room remains 100% solid while Web Worker fetches & stitches all 6 faces off-main-thread.
-   * 2. Time-sliced GPU upload (1 face per XR frame) fills back-buffer CubeTexture with 0 frame drops.
-   * 3. Smooth 150ms comfort black-fade -> atomic swap of cubemap + room geometry + waypoints -> fade in.
+   * Zero-Flicker Atomic Scene Loader (Ultra 2.5K with instant Level-3 boot preview).
    */
-  async loadScene(sceneId, { instant = false, targetYaw = null, targetPitch = null, preserveOrientation = false } = {}) {
+  async loadScene(sceneId, { instant = false, targetYaw = null, targetPitch = null } = {}) {
     const scene = this.sceneMap.get(sceneId);
     if (!scene) return;
 
@@ -372,8 +243,8 @@ class Quest3TourApp {
 
     try {
       // On initial boot (no scene displayed yet), load 6-tile Level 3 preview first (<100ms)
-      // so the viewer NEVER sits on a black screen, then atomically upgrade to full quality.
-      if (instant && !this.currentScene && this.quality !== 'preview') {
+      // so the viewer NEVER sits on a black screen, then atomically upgrade to Ultra 2.5K.
+      if (instant && !this.currentScene) {
         const prevReq = this.cubemaps.requestFaces(scene, 'preview');
         const prevFaces = await prevReq.promise;
         if (this.activeLoadToken !== loadToken) return;
@@ -381,10 +252,10 @@ class Quest3TourApp {
         if (this.activeLoadToken !== loadToken) return;
 
         this.currentScene = scene;
-        const cal = this.getSceneCalibration(scene);
+        const geom = this.getSceneGeometry(scene);
         this.roomShell.setCubemap(prevTex);
-        this.roomShell.updateGeometry(cal, this.projectionMode);
-        this.vrControls.setEyeHeight(cal.viewerEyeHeight);
+        this.roomShell.updateGeometry(geom, this.projectionMode);
+        this.vrControls.setEyeHeight(geom.viewerEyeHeight);
         this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
         this.desktopYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
         this.desktopPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
@@ -393,9 +264,9 @@ class Quest3TourApp {
         this.roomShell.setFade(0);
         this.waypoints.setFade(0);
         this.ui.setScene(scene);
-        this.syncCalibrationUI();
+        this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
 
-        // Now silently upgrade to full target quality in background (1-frame atomic swap, 0 flicker)
+        // Upgrade silently to Ultra 2.5K in background (1-frame atomic swap, 0 flicker)
         const hiReq = this.cubemaps.requestFaces(scene, this.quality, (p) => {
           if (this.activeLoadToken === loadToken) {
             this.ui.setLoadingProgress(0.25 + p * 0.7);
@@ -429,10 +300,8 @@ class Quest3TourApp {
       this.currentReqId = null;
       this.ui.setLoadingProgress(0.88);
 
-      // Upload 1 face per frame into hidden back-buffer (zero main-thread spike)
       const uploadPromise = this.cubemaps.uploadAndSwap(faces);
 
-      // Comfort fade-out concurrently only if not initial instant load
       if (!instant && this.currentScene) {
         await this.animateFadeTo(1.0, 150);
       }
@@ -442,24 +311,22 @@ class Quest3TourApp {
 
       // Atomic swap while screen is comfortably dark
       this.currentScene = scene;
-      const cal = this.getSceneCalibration(scene);
+      const geom = this.getSceneGeometry(scene);
       this.roomShell.setCubemap(readyTex);
-      this.roomShell.updateGeometry(cal, this.projectionMode);
-      this.vrControls.setEyeHeight(cal.viewerEyeHeight);
+      this.roomShell.updateGeometry(geom, this.projectionMode);
+      this.vrControls.setEyeHeight(geom.viewerEyeHeight);
       this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
 
-      if (!preserveOrientation) {
-        const nextYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
-        const nextPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
-        this.desktopYaw = nextYaw;
-        this.desktopPitch = nextPitch;
-        if (this.renderer.xr.isPresenting) {
-          this.vrControls.setYawDeg(nextYaw);
-        }
+      const nextYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
+      const nextPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
+      this.desktopYaw = nextYaw;
+      this.desktopPitch = nextPitch;
+      if (this.renderer.xr.isPresenting) {
+        this.vrControls.setYawDeg(nextYaw);
       }
 
       this.ui.setScene(scene);
-      this.syncCalibrationUI();
+      this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
       this.ui.setLoadingProgress(1);
 
       if (instant) {
@@ -471,7 +338,6 @@ class Quest3TourApp {
         await this.animateFadeTo(0.0, 160);
       }
 
-      // Prefetch adjacent rooms in background so next waypoint switch is near-instant
       const neighbors = (scene.waypoints || [])
         .map((w) => this.sceneMap.get(w.targetSceneId))
         .filter(Boolean);
@@ -485,10 +351,6 @@ class Quest3TourApp {
     }
   }
 
-  /**
-   * Driven inside renderer.setAnimationLoop (XRSession.requestAnimationFrame in VR)
-   * so comfort black-fade always runs at native 90/120Hz in Meta Quest 3.
-   */
   animateFadeTo(target, durationMs) {
     if (this.fadeAnim) {
       this.fadeAnim.resolve();
@@ -633,10 +495,7 @@ class Quest3TourApp {
     this.lastFrameTime = now;
     const timeSec = now * 0.001;
 
-    // Drive comfort black-fade inside XR animation loop (90/120Hz native)
     this.tickFade(now);
-
-    // Upload at most 1 cubemap face per frame to guarantee 0 frame-drop flicker
     this.cubemaps.tickUpload();
 
     const camWorldPos = new THREE.Vector3();
@@ -650,13 +509,11 @@ class Quest3TourApp {
       const interactive = [...this.vrMenu.getInteractiveMeshes(), ...this.waypoints.hitTargets];
       this.vrControls.intersect(interactive);
 
-      // Update live viewing yaw for VR floorplan radar
       const fwd = new THREE.Vector3();
       xrCam.getWorldDirection(fwd);
       const yawDeg = (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
       this.vrMenu.state.cameraYawDeg = yawDeg;
     } else {
-      // Desktop / Mobile camera rotation around anchored eye height
       const euler = new THREE.Euler(
         THREE.MathUtils.degToRad(this.desktopPitch),
         THREE.MathUtils.degToRad(-this.desktopYaw),

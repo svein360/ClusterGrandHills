@@ -3,44 +3,34 @@ import * as THREE from './vendor/three.module.min.js';
 const PANEL_W = 1600;
 const PANEL_H = 1040;
 
+function drawImageCover(ctx, img, x, y, w, h) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  if (!iw || !ih) return;
+  const scale = Math.max(w / iw, h / ih);
+  const sw = w / scale;
+  const sh = h / scale;
+  const sx = (iw - sw) / 2;
+  const sy = (ih - sh) / 2;
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
 /**
  * High-DPI Interactive 3D Spatial Menu inside Meta Quest 3 VR.
- * Features:
- * - Tab 1: Ruangan (Grouped room selector with active room highlight)
- * - Tab 2: Denah (Interactive floorplan image with clickable room pins & radar)
- * - Tab 3: Kalibrasi VR (Live Eye Height POV ±5cm, Room Scale ±10%, Projection Mode, Turn Mode, Quality, Audio, Exit VR)
- * - Plus a quiet floating "Menu VR" dock pill below eye level for Hand Tracking users.
+ * Streamlined to 2 core tabs:
+ * - Tab 1: Ruangan (4x2 visual thumbnail cards grouped by unit/floor)
+ * - Tab 2: Denah / Floorplan (interactive clickable room pins & live viewing radar)
+ * Plus a raised, ergonomic floating dock pill at -16.8° below eye level.
  */
 export class VRSpatialMenu {
-  constructor(renderer, scene, {
-    tour,
-    onSelectScene,
-    onAdjustEyeHeight,
-    onAdjustRoomScale,
-    onResetCalibration,
-    onToggleProjectionMode,
-    onCycleTurnMode,
-    onCycleQuality,
-    onToggleAudio,
-    onExitVR,
-  }) {
+  constructor(renderer, scene, { tour, onSelectScene, onToggleAudio, onExitVR }) {
     this.renderer = renderer;
     this.scene = scene;
     this.tour = tour;
-    this.callbacks = {
-      onSelectScene,
-      onAdjustEyeHeight,
-      onAdjustRoomScale,
-      onResetCalibration,
-      onToggleProjectionMode,
-      onCycleTurnMode,
-      onCycleQuality,
-      onToggleAudio,
-      onExitVR,
-    };
+    this.callbacks = { onSelectScene, onToggleAudio, onExitVR };
 
     this.open = false;
-    this.activeTab = 'rooms'; // 'rooms' | 'map' | 'calibration'
+    this.activeTab = 'rooms'; // 'rooms' | 'map'
     this.activeGroupIndex = 0;
     this.activeMapIndex = 0;
     this.buttons = [];
@@ -48,15 +38,25 @@ export class VRSpatialMenu {
 
     this.state = {
       sceneId: tour.defaultSceneId,
-      eyeHeight: 1.5,
-      roomScale: 1.0,
-      projectionMode: 'room-scale',
-      turnMode: 'snap30',
-      quality: 'balanced',
       audioOn: false,
       cameraYawDeg: 0,
     };
 
+    // Preload room thumbnails for VR room cards
+    this.thumbImages = new Map();
+    for (const sc of tour.scenes || []) {
+      const src = sc.thumbnail || sc.smallThumbnail;
+      if (!src) continue;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        this.thumbImages.set(sc.id, img);
+        if (this.open && this.activeTab === 'rooms') this.redraw();
+      };
+      img.src = src;
+    }
+
+    // Preload floorplan images
     this.mapImages = new Map();
     for (const m of tour.maps || []) {
       if (!m.image) continue;
@@ -79,7 +79,7 @@ export class VRSpatialMenu {
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
 
-    const slateGeom = new THREE.PlaneGeometry(1.32, 1.32 * (PANEL_H / PANEL_W));
+    const slateGeom = new THREE.PlaneGeometry(1.36, 1.36 * (PANEL_H / PANEL_W));
     const slateMat = new THREE.MeshBasicMaterial({
       map: this.texture,
       transparent: true,
@@ -92,20 +92,20 @@ export class VRSpatialMenu {
     this.panelMesh.userData = { type: 'vr-menu-panel' };
     scene.add(this.panelMesh);
 
-    // Compact floating dock pill below eye level (for Hand Tracking or quick access)
+    // Raised ergonomic floating dock pill (-16.8° below horizon)
     this.dockCanvas = document.createElement('canvas');
-    this.dockCanvas.width = 512;
+    this.dockCanvas.width = 560;
     this.dockCanvas.height = 112;
     this.dockTex = new THREE.CanvasTexture(this.dockCanvas);
     this.dockTex.colorSpace = THREE.SRGBColorSpace;
     this.drawDock(false);
 
     this.dockMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.42 * (112 / 512)),
+      new THREE.PlaneGeometry(0.44, 0.44 * (112 / 560)),
       new THREE.MeshBasicMaterial({
         map: this.dockTex,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         depthTest: false,
         side: THREE.DoubleSide,
       })
@@ -118,9 +118,9 @@ export class VRSpatialMenu {
 
   drawDock(hovered) {
     const c = this.dockCanvas;
-    const ctx = this.dockCanvas.getContext('2d');
+    const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
-    ctx.fillStyle = hovered ? 'rgba(14, 165, 233, 0.92)' : 'rgba(15, 23, 42, 0.84)';
+    ctx.fillStyle = hovered ? 'rgba(14, 165, 233, 0.94)' : 'rgba(15, 23, 42, 0.86)';
     ctx.beginPath();
     ctx.roundRect(10, 10, c.width - 20, c.height - 20, 44);
     ctx.fill();
@@ -129,10 +129,10 @@ export class VRSpatialMenu {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 34px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.font = '700 32px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.open ? 'Tutup Menu VR' : 'Menu & Kalibrasi VR', c.width / 2, c.height / 2 + 2);
+    ctx.fillText(this.open ? 'Tutup Menu' : 'Menu Ruangan & Denah', c.width / 2, c.height / 2 + 2);
     this.dockTex.needsUpdate = true;
   }
 
@@ -170,8 +170,8 @@ export class VRSpatialMenu {
     forward.normalize();
 
     this.panelMesh.position.copy(camPos).addScaledVector(forward, 1.48);
-    this.panelMesh.position.y = camPos.y - 0.1;
-    this.panelMesh.lookAt(camPos.x, camPos.y - 0.06, camPos.z);
+    this.panelMesh.position.y = camPos.y - 0.03;
+    this.panelMesh.lookAt(camPos.x, camPos.y - 0.02, camPos.z);
   }
 
   updateDock(camera) {
@@ -184,16 +184,15 @@ export class VRSpatialMenu {
     if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
     forward.normalize();
 
-    // Smoothly follow user's gaze horizontally at a comfortable downward angle
-    const targetPos = camPos.clone().addScaledVector(forward, 1.35);
-    targetPos.y = camPos.y - 0.72;
-    this.dockMesh.position.lerp(targetPos, 0.06);
+    // Raised from -0.72m (-28°) to -0.40m (-16.8°) for comfortable Quest 3 viewing & pointing
+    const targetPos = camPos.clone().addScaledVector(forward, 1.32);
+    targetPos.y = camPos.y - 0.40;
+    this.dockMesh.position.lerp(targetPos, 0.08);
     this.dockMesh.lookAt(camPos);
   }
 
   updateState(partial) {
     Object.assign(this.state, partial);
-    // Auto-select map belonging to current scene
     if (partial.sceneId) {
       const sc = this.tour.scenes.find((s) => s.id === partial.sceneId);
       if (sc?.mapPin?.mapId) {
@@ -273,7 +272,7 @@ export class VRSpatialMenu {
       : accent
         ? isHov ? '#ef4444' : '#b91c1c'
         : isHov
-          ? 'rgba(56, 189, 248, 0.32)'
+          ? 'rgba(56, 189, 248, 0.34)'
           : 'rgba(30, 41, 59, 0.92)';
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 18);
@@ -284,7 +283,7 @@ export class VRSpatialMenu {
     ctx.stroke();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '600 28px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.font = '600 26px system-ui, -apple-system, Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const text = label.length > 26 ? `${label.slice(0, 24)}...` : label;
@@ -300,7 +299,7 @@ export class VRSpatialMenu {
     ctx.clearRect(0, 0, PANEL_W, PANEL_H);
 
     // Outer rounded glass slate
-    ctx.fillStyle = 'rgba(11, 17, 30, 0.94)';
+    ctx.fillStyle = 'rgba(11, 17, 30, 0.95)';
     ctx.beginPath();
     ctx.roundRect(12, 12, PANEL_W - 24, PANEL_H - 24, 34);
     ctx.fill();
@@ -308,42 +307,72 @@ export class VRSpatialMenu {
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Header
+    // Header title
     const currentScene = this.tour.scenes.find((s) => s.id === this.state.sceneId);
     ctx.fillStyle = '#38bdf8';
-    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.font = '700 24px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.tour.title.toUpperCase(), 54, 62);
+    ctx.fillText(this.tour.title.toUpperCase(), 54, 58);
 
     ctx.fillStyle = '#f8fafc';
     ctx.font = '700 38px system-ui, sans-serif';
-    ctx.fillText(currentScene?.title || '', 54, 108);
+    ctx.fillText(currentScene?.title || '', 54, 106);
 
-    // Close button
+    // Header right-side quick controls (Audio, Exit VR, Close)
+    let rightX = PANEL_W - 54;
+    const closeW = 136;
+    rightX -= closeW;
     this.addButton({
       id: 'close',
-      x: PANEL_W - 180,
+      x: rightX,
       y: 44,
-      w: 130,
-      h: 72,
+      w: closeW,
+      h: 68,
       label: 'Tutup',
       action: () => this.close(),
     });
 
-    // Main Tabs
+    const exitW = 190;
+    rightX -= exitW + 14;
+    this.addButton({
+      id: 'exit-vr',
+      x: rightX,
+      y: 44,
+      w: exitW,
+      h: 68,
+      label: 'Keluar VR',
+      accent: true,
+      action: () => this.callbacks.onExitVR?.(),
+    });
+
+    if (this.tour.audio) {
+      const audioW = 200;
+      rightX -= audioW + 14;
+      this.addButton({
+        id: 'audio-toggle',
+        x: rightX,
+        y: 44,
+        w: audioW,
+        h: 68,
+        label: this.state.audioOn ? 'Audio: On' : 'Audio: Off',
+        active: this.state.audioOn,
+        action: () => this.callbacks.onToggleAudio?.(),
+      });
+    }
+
+    // 2 Main Tabs: Ruangan & Denah (Floorplan)
     const tabs = [
       { id: 'rooms', label: 'Ruangan' },
       { id: 'map', label: 'Denah (Floorplan)' },
-      { id: 'calibration', label: 'Kalibrasi POV & Skala' },
     ];
     tabs.forEach((t, idx) => {
       this.addButton({
         id: `tab-${t.id}`,
-        x: 54 + idx * 380,
-        y: 156,
-        w: 360,
-        h: 70,
+        x: 54 + idx * 365,
+        y: 154,
+        w: 345,
+        h: 68,
         label: t.label,
         active: this.activeTab === t.id,
         action: () => {
@@ -354,56 +383,126 @@ export class VRSpatialMenu {
 
     if (this.activeTab === 'rooms') {
       this.drawRoomsTab();
-    } else if (this.activeTab === 'map') {
-      this.drawMapTab();
     } else {
-      this.drawCalibrationTab();
+      this.drawMapTab();
     }
 
     this.texture.needsUpdate = true;
   }
 
   drawRoomsTab() {
+    const ctx = this.ctx;
     const groups = this.tour.groups || [];
+
     // Group selector pills
     let gx = 54;
     groups.forEach((g, idx) => {
-      const w = Math.min(310, Math.max(200, g.label.length * 16 + 46));
+      const w = Math.min(310, Math.max(195, g.label.length * 15 + 48));
       this.addButton({
         id: `grp-${idx}`,
         x: gx,
-        y: 254,
+        y: 248,
         w,
-        h: 62,
+        h: 60,
         label: g.label,
         active: idx === this.activeGroupIndex,
         action: () => {
           this.activeGroupIndex = idx;
         },
       });
-      gx += w + 16;
+      gx += w + 14;
     });
 
     const activeGroup = groups[this.activeGroupIndex];
     const items = activeGroup?.items || [];
-    const cols = 3;
-    const cardW = 475;
-    const cardH = 112;
-    const gap = 22;
 
-    items.forEach((item, idx) => {
+    // 4-column x 2-row visual thumbnail card grid (fits up to 8 rooms cleanly)
+    const cols = 4;
+    const gap = 24;
+    const startX = 54;
+    const startY = 336;
+    const cardW = Math.floor((PANEL_W - startX * 2 - gap * (cols - 1)) / cols);
+    const cardH = 304;
+    const imgH = 222;
+    const radius = 20;
+
+    items.slice(0, 8).forEach((item, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const x = 54 + col * (cardW + gap);
-      const y = 346 + row * (cardH + gap);
-      this.addButton({
-        id: `scene-${item.sceneId}`,
+      const x = startX + col * (cardW + gap);
+      const y = startY + row * (cardH + gap);
+      const btnId = `scene-${item.sceneId}`;
+      const isActive = item.sceneId === this.state.sceneId;
+      const isHov = this.hoverBtnId === btnId;
+
+      // Card container
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, cardW, cardH, radius);
+      ctx.fillStyle = isActive
+        ? 'rgba(2, 132, 199, 0.35)'
+        : isHov
+          ? 'rgba(30, 58, 95, 0.95)'
+          : 'rgba(22, 33, 52, 0.96)';
+      ctx.fill();
+      ctx.clip();
+
+      // Thumbnail area
+      const thumbImg = this.thumbImages.get(item.sceneId);
+      if (thumbImg) {
+        drawImageCover(ctx, thumbImg, x, y, cardW, imgH);
+      } else {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x, y, cardW, imgH);
+      }
+
+      // Subtle bottom gradient on image for depth
+      const grad = ctx.createLinearGradient(x, y + imgH - 64, x, y + imgH);
+      grad.addColorStop(0, 'rgba(11, 17, 30, 0)');
+      grad.addColorStop(1, 'rgba(11, 17, 30, 0.72)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y + imgH - 64, cardW, 64);
+
+      // Active room badge
+      if (isActive) {
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.roundRect(x + 14, y + 14, 96, 36, 12);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 20px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('AKTIF', x + 62, y + 33);
+      }
+
+      // Room label footer
+      ctx.fillStyle = isActive ? '#e0f2fe' : '#f8fafc';
+      ctx.font = '700 25px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const label = item.label.length > 22 ? `${item.label.slice(0, 20)}...` : item.label;
+      ctx.fillText(label, x + 18, y + imgH + (cardH - imgH) / 2);
+
+      ctx.restore();
+
+      // Crisp border around card
+      ctx.beginPath();
+      ctx.roundRect(x, y, cardW, cardH, radius);
+      ctx.strokeStyle = isActive
+        ? '#38bdf8'
+        : isHov
+          ? '#7dd3fc'
+          : 'rgba(148, 163, 184, 0.3)';
+      ctx.lineWidth = isActive || isHov ? 4 : 2;
+      ctx.stroke();
+
+      this.buttons.push({
+        id: btnId,
         x,
         y,
         w: cardW,
         h: cardH,
-        label: item.label,
-        active: item.sceneId === this.state.sceneId,
         action: () => {
           this.callbacks.onSelectScene?.(item.sceneId);
           this.close();
@@ -419,7 +518,7 @@ export class VRSpatialMenu {
       this.addButton({
         id: `map-${m.id}`,
         x: 54 + idx * 295,
-        y: 252,
+        y: 248,
         w: 280,
         h: 60,
         label: m.label,
@@ -434,9 +533,9 @@ export class VRSpatialMenu {
     if (!map) return;
 
     const boxX = 54;
-    const boxY = 336;
+    const boxY = 332;
     const boxW = PANEL_W - 108;
-    const boxH = PANEL_H - 390;
+    const boxH = PANEL_H - 384;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
     ctx.beginPath();
@@ -459,7 +558,6 @@ export class VRSpatialMenu {
     const oy = boxY + (boxH - drawH) / 2;
     ctx.drawImage(img, ox, oy, drawW, drawH);
 
-    // Draw clickable room pins
     for (const pin of map.pins || []) {
       const px = ox + pin.x * scale;
       const py = oy + pin.y * scale;
@@ -468,7 +566,6 @@ export class VRSpatialMenu {
       const isHov = this.hoverBtnId === btnId;
 
       if (isCurrent) {
-        // Radar cone
         const rad = ((this.state.cameraYawDeg + (pin.angle || 0) - 90) * Math.PI) / 180;
         ctx.fillStyle = 'rgba(56, 189, 248, 0.38)';
         ctx.beginPath();
@@ -498,192 +595,6 @@ export class VRSpatialMenu {
         },
       });
     }
-  }
-
-  drawCalibrationTab() {
-    const ctx = this.ctx;
-    const leftX = 64;
-
-    const drawRow = (y, title, subtitle, valueText, controls) => {
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
-      ctx.beginPath();
-      ctx.roundRect(leftX, y, PANEL_W - 128, 112, 20);
-      ctx.fill();
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 30px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(title, leftX + 28, y + 38);
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '400 22px system-ui, sans-serif';
-      ctx.fillText(subtitle, leftX + 28, y + 76);
-
-      if (valueText) {
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = '700 32px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(valueText, leftX + 940, y + 56);
-      }
-
-      controls.forEach((ctrl) => this.addButton(ctrl));
-    };
-
-    // Row 1: Tinggi Mata (POV Eye Height)
-    drawRow(
-      260,
-      'Tinggi Mata POV (Eye Height)',
-      'Turunkan bila terasa terlalu tinggi / melayang di ruangan ini',
-      `${this.state.eyeHeight.toFixed(2)} m`,
-      [
-        {
-          id: 'eye-down',
-          x: leftX + 740,
-          y: 280,
-          w: 110,
-          h: 72,
-          label: '- 5cm',
-          action: () => this.callbacks.onAdjustEyeHeight?.(-0.05),
-        },
-        {
-          id: 'eye-up',
-          x: leftX + 1030,
-          y: 280,
-          w: 110,
-          h: 72,
-          label: '+ 5cm',
-          action: () => this.callbacks.onAdjustEyeHeight?.(+0.05),
-        },
-        {
-          id: 'cal-reset',
-          x: leftX + 1165,
-          y: 280,
-          w: 260,
-          h: 72,
-          label: 'Reset Ruangan',
-          action: () => this.callbacks.onResetCalibration?.(),
-        },
-      ]
-    );
-
-    // Row 2: Skala Ruangan (Room Radius / Stereo Scale)
-    drawRow(
-      392,
-      'Skala Ruangan (Natural Size)',
-      'Perkecil bila objek/furnitur terasa kebesaran atau raksasa',
-      `${Math.round(this.state.roomScale * 100)}%`,
-      [
-        {
-          id: 'scale-down',
-          x: leftX + 740,
-          y: 412,
-          w: 110,
-          h: 72,
-          label: '- 10%',
-          action: () => this.callbacks.onAdjustRoomScale?.(-0.1),
-        },
-        {
-          id: 'scale-up',
-          x: leftX + 1030,
-          y: 412,
-          w: 110,
-          h: 72,
-          label: '+ 10%',
-          action: () => this.callbacks.onAdjustRoomScale?.(+0.1),
-        },
-        {
-          id: 'proj-mode',
-          x: leftX + 1165,
-          y: 412,
-          w: 260,
-          h: 72,
-          label: this.state.projectionMode === 'room-scale' ? '3D Room-Scale' : 'Skybox Klasik',
-          active: this.state.projectionMode === 'room-scale',
-          action: () => this.callbacks.onToggleProjectionMode?.(),
-        },
-      ]
-    );
-
-    // Row 3: Thumbstick Turn & Texture Quality
-    const turnLabels = {
-      snap30: 'Snap 30°',
-      snap15: 'Snap 15°',
-      snap45: 'Snap 45°',
-      smooth: 'Smooth Turn',
-      off: 'Turn Off',
-    };
-    const qualLabels = {
-      ultra: 'Ultra 2.5K',
-      balanced: 'Balanced 2K',
-      fast: 'Fast 1K',
-    };
-    drawRow(
-      524,
-      'Kontrol Thumbstick & Ketajaman',
-      'Atur gaya belok kontroler Touch Plus & resolusi cubemap',
-      null,
-      [
-        {
-          id: 'turn-cycle',
-          x: leftX + 740,
-          y: 544,
-          w: 320,
-          h: 72,
-          label: `Belok: ${turnLabels[this.state.turnMode] || 'Snap 30°'}`,
-          action: () => this.callbacks.onCycleTurnMode?.(),
-        },
-        {
-          id: 'qual-cycle',
-          x: leftX + 1085,
-          y: 544,
-          w: 340,
-          h: 72,
-          label: `Detail: ${qualLabels[this.state.quality] || 'Balanced 2K'}`,
-          action: () => this.callbacks.onCycleQuality?.(),
-        },
-      ]
-    );
-
-    // Row 4: Audio & Exit VR
-    drawRow(
-      656,
-      'Audio & Sesi VR',
-      'Kontrol musik latar dan keluar dari mode Meta Quest VR',
-      null,
-      [
-        {
-          id: 'audio-toggle',
-          x: leftX + 740,
-          y: 676,
-          w: 320,
-          h: 72,
-          label: this.state.audioOn ? 'Audio: Nyala' : 'Audio: Mati',
-          active: this.state.audioOn,
-          action: () => this.callbacks.onToggleAudio?.(),
-        },
-        {
-          id: 'exit-vr',
-          x: leftX + 1085,
-          y: 676,
-          w: 340,
-          h: 72,
-          label: 'Keluar dari VR',
-          accent: true,
-          action: () => this.callbacks.onExitVR?.(),
-        },
-      ]
-    );
-
-    // Quick tip footer
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '400 24px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      'Tip Quest 3: Tekan Y / B / A / X untuk buka-tutup menu ini kapan saja. Klik thumbstick untuk reset arah pandang.',
-      PANEL_W / 2,
-      860
-    );
   }
 
   dispose() {
