@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+﻿import * as THREE from './vendor/three.module.min.js';
 
 /**
  * Meta Quest 3 Touch Plus Controllers + Hand Tracking + Grounded Eye-Level Rig.

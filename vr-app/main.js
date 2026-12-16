@@ -71,7 +71,7 @@ class Quest3TourApp {
       captureHeight: base.captureHeight,
       viewerEyeHeight: base.viewerEyeHeight,
       roomRadius: base.roomRadius,
-      ceilingHeight: base.ceilingHeight,
+      ceilingHeight: Math.max(base.ceilingHeight, (base.viewerEyeHeight || 1.5) + 0.8),
       filletRatio: base.filletRatio ?? 0.3,
     };
   }
@@ -162,7 +162,8 @@ class Quest3TourApp {
       this.vrMenu.setVRVisible(false);
       this.calibrator?.setVRVisible(false);
       this.desktopYaw = this.vrControls.yawDeg;
-      this.vrControls.cameraRig.position.set(0, this.vrControls.baseEyeHeight, 0);
+      const webY = this.currentScene ? this.getSceneGeometry(this.currentScene).captureHeight : 1.68;
+      this.vrControls.cameraRig.position.set(0, webY, 0);
       this.vrControls.cameraRig.rotation.set(0, 0, 0);
       this.checkVRSupport();
     });
@@ -276,6 +277,9 @@ class Quest3TourApp {
         this.roomShell.setCubemap(prevTex);
         this.roomShell.updateGeometry(geom, this.projectionMode);
         this.vrControls.setEyeHeight(geom.viewerEyeHeight);
+        if (!this.renderer.xr.isPresenting) {
+          this.vrControls.cameraRig.position.y = geom.captureHeight;
+        }
         this.calibrator?.setScene(scene, geom.viewerEyeHeight);
         this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
         this.desktopYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
@@ -336,6 +340,9 @@ class Quest3TourApp {
       this.roomShell.setCubemap(readyTex);
       this.roomShell.updateGeometry(geom, this.projectionMode);
       this.vrControls.setEyeHeight(geom.viewerEyeHeight);
+      if (!this.renderer.xr.isPresenting) {
+        this.vrControls.cameraRig.position.y = geom.captureHeight;
+      }
       this.calibrator?.setScene(scene, geom.viewerEyeHeight);
       this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
 
