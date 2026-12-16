@@ -211,7 +211,108 @@ export class WaypointManager {
     this.items = [];
     this.hitTargets = [];
     this.hovered = null;
+    this.loadingWaypointId = null;
+    this.loadingTarget = 0;
+    this.loadingDisplay = 0;
+    this.lastDrawnProgress = -1;
     this.fade = 0;
+
+    // Shared circular progress stroke overlay (mounted onto the clicked waypoint)
+    this.progressCanvas = document.createElement('canvas');
+    this.progressCanvas.width = 256;
+    this.progressCanvas.height = 256;
+    this.progressCtx = this.progressCanvas.getContext('2d');
+    this.progressTex = new THREE.CanvasTexture(this.progressCanvas);
+    this.progressTex.colorSpace = THREE.SRGBColorSpace;
+    this.progressMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: this.progressTex,
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.progressMesh.renderOrder = 32;
+    this.progressMesh.visible = false;
+  }
+
+  drawProgressRing(progress) {
+    const p = THREE.MathUtils.clamp(progress, 0, 1);
+    if (Math.abs(p - this.lastDrawnProgress) < 0.004) return;
+    this.lastDrawnProgress = p;
+
+    const ctx = this.progressCtx;
+    const size = 256;
+    const cx = size / 2;
+    const cy = size / 2;
+    const radius = 66;
+    ctx.clearRect(0, 0, size, size);
+
+    if (p <= 0.001) {
+      this.progressTex.needsUpdate = true;
+      return;
+    }
+
+    // Subtle frosted track ring
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing pure-white circular progress stroke starting at 12 o'clock
+    const startAngle = -Math.PI / 2;
+    const endAngle = startAngle + Math.max(0.06, p) * Math.PI * 2;
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.98)';
+    ctx.shadowBlur = 16;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 13;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, startAngle, endAngle);
+    ctx.stroke();
+    ctx.restore();
+
+    this.progressTex.needsUpdate = true;
+  }
+
+  setLoading(waypointId, progress) {
+    if (!waypointId) {
+      this.clearLoading();
+      return;
+    }
+    const item = this.items.find((it) => it.waypoint.id === waypointId);
+    if (!item) {
+      this.clearLoading();
+      return;
+    }
+    if (this.loadingWaypointId !== waypointId) {
+      this.loadingWaypointId = waypointId;
+      this.loadingDisplay = 0.04;
+      this.lastDrawnProgress = -1;
+      if (this.progressMesh.parent) {
+        this.progressMesh.parent.remove(this.progressMesh);
+      }
+      this.progressMesh.position.set(0, 0, 0.008);
+      this.progressMesh.scale.setScalar(item.baseScale);
+      item.holder.add(this.progressMesh);
+      this.progressMesh.visible = true;
+    }
+    this.loadingTarget = THREE.MathUtils.clamp(progress, 0.05, 1);
+  }
+
+  clearLoading() {
+    this.loadingWaypointId = null;
+    this.loadingTarget = 0;
+    this.loadingDisplay = 0;
+    this.lastDrawnProgress = -1;
+    if (this.progressMesh.parent) {
+      this.progressMesh.parent.remove(this.progressMesh);
+    }
+    this.progressMesh.visible = false;
   }
 
   setWaypoints(waypoints, roomShell) {
@@ -264,6 +365,7 @@ export class WaypointManager {
         waypoint: wp,
         resolvedYaw: node.yaw,
         resolvedPitch: node.pitch,
+        baseScale,
         holder,
         disc,
         labelMesh,
@@ -291,9 +393,11 @@ export class WaypointManager {
     this.fade = THREE.MathUtils.clamp(fade, 0, 1);
     const vis = 1 - this.fade;
     this.group.visible = vis > 0.02;
+    this.progressMesh.material.opacity = vis;
     for (const item of this.items) {
-      const isHov = item.waypoint.id === this.hovered;
-      item.disc.material.opacity = vis * (isHov ? 1.0 : 0.9);
+      const isActive =
+        item.waypoint.id === this.hovered || item.waypoint.id === this.loadingWaypointId;
+      item.disc.material.opacity = vis * (isActive ? 1.0 : 0.9);
       item.labelMesh.material.opacity = vis * item.labelAlpha;
     }
   }
@@ -302,15 +406,22 @@ export class WaypointManager {
     const pulse = 1 + Math.sin(timeSec * 3.0) * 0.035;
     const vis = 1 - this.fade;
 
+    if (this.loadingWaypointId && this.progressMesh.visible) {
+      this.loadingDisplay += (this.loadingTarget - this.loadingDisplay) * 0.22;
+      this.drawProgressRing(this.loadingDisplay);
+      this.progressMesh.material.opacity = vis;
+    }
+
     for (const item of this.items) {
       item.holder.lookAt(cameraWorldPos);
-      const isHov = item.waypoint.id === this.hovered;
+      const isLoading = item.waypoint.id === this.loadingWaypointId;
+      const isHov = item.waypoint.id === this.hovered || isLoading;
 
       const targetScale = isHov ? 1.24 : pulse;
       item.currentScale += (targetScale - item.currentScale) * 0.2;
       item.holder.scale.setScalar(item.currentScale);
 
-      // Elevate hovered arrow & smoothly reveal its room label in front of neighbors
+      // Elevate hovered/loading arrow & smoothly reveal its room label in front of neighbors
       item.disc.renderOrder = isHov ? 30 : 20;
       const targetAlpha = isHov ? 1.0 : 0.0;
       item.labelAlpha += (targetAlpha - item.labelAlpha) * 0.24;
@@ -320,6 +431,7 @@ export class WaypointManager {
   }
 
   clear() {
+    this.clearLoading();
     for (const item of this.items) {
       item.disc.geometry.dispose();
       item.disc.material.dispose();
@@ -336,5 +448,8 @@ export class WaypointManager {
   dispose() {
     this.clear();
     this.iconTex.dispose();
+    this.progressMesh.geometry.dispose();
+    this.progressMesh.material.dispose();
+    this.progressTex.dispose();
   }
 }

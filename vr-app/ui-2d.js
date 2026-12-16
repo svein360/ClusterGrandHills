@@ -13,7 +13,6 @@ export class UI2D {
   buildDOM() {
     const root = document.getElementById('hud-root');
     root.innerHTML = `
-      <div id="loading-bar"></div>
       <div class="hud-top">
         <div class="hud-brand">
           <div class="hud-tour-name">${this.escape(this.tour.title)}</div>
@@ -45,7 +44,6 @@ export class UI2D {
       <div class="toast" id="hud-toast"></div>
     `;
 
-    this.elLoading = document.getElementById('loading-bar');
     this.elTitle = document.getElementById('hud-scene-title');
     this.elBtnRooms = document.getElementById('btn-rooms');
     this.elBtnMap = document.getElementById('btn-map');
@@ -190,19 +188,6 @@ export class UI2D {
   setAudioState(playing) {
     this.elBtnAudio.textContent = playing ? 'Audio: On' : 'Audio: Off';
     this.elBtnAudio.classList.toggle('active', playing);
-  }
-
-  setLoadingProgress(ratio) {
-    if (ratio >= 1 || ratio <= 0) {
-      this.elLoading.style.width = ratio >= 1 ? '100%' : '0%';
-      setTimeout(() => {
-        this.elLoading.classList.remove('active');
-        this.elLoading.style.width = '0%';
-      }, 220);
-    } else {
-      this.elLoading.classList.add('active');
-      this.elLoading.style.width = `${Math.max(12, Math.round(ratio * 100))}%`;
-    }
   }
 
   setVRButtonState({ supported, presenting, insecureLan }) {

@@ -249,7 +249,10 @@ class Quest3TourApp {
   /**
    * Zero-Flicker Atomic Scene Loader (Ultra 2.5K with instant Level-3 boot preview).
    */
-  async loadScene(sceneId, { instant = false, targetYaw = null, targetPitch = null } = {}) {
+  async loadScene(
+    sceneId,
+    { instant = false, targetYaw = null, targetPitch = null, sourceWaypointId = null } = {}
+  ) {
     const scene = this.sceneMap.get(sceneId);
     if (!scene) return;
 
@@ -260,7 +263,11 @@ class Quest3TourApp {
 
     const loadToken = Symbol('sceneLoad');
     this.activeLoadToken = loadToken;
-    this.ui.setLoadingProgress(0.15);
+    if (sourceWaypointId) {
+      this.waypoints.setLoading(sourceWaypointId, 0.14);
+    } else {
+      this.waypoints.clearLoading();
+    }
 
     try {
       // On initial boot (no scene displayed yet), load 6-tile Level 3 preview first (<100ms)
@@ -292,11 +299,7 @@ class Quest3TourApp {
         this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
 
         // Upgrade silently to Ultra 2.5K in background (1-frame atomic swap, 0 flicker)
-        const hiReq = this.cubemaps.requestFaces(scene, this.quality, (p) => {
-          if (this.activeLoadToken === loadToken) {
-            this.ui.setLoadingProgress(0.25 + p * 0.7);
-          }
-        });
+        const hiReq = this.cubemaps.requestFaces(scene, this.quality);
         this.currentReqId = hiReq.requestId;
         const hiFaces = await hiReq.promise;
         if (this.activeLoadToken !== loadToken) return;
@@ -304,7 +307,6 @@ class Quest3TourApp {
         const hiTex = await this.cubemaps.uploadAndSwap(hiFaces);
         if (this.activeLoadToken !== loadToken) return;
         this.roomShell.setCubemap(hiTex);
-        this.ui.setLoadingProgress(1);
 
         const neighbors = (scene.waypoints || [])
           .map((w) => this.sceneMap.get(w.targetSceneId))
@@ -314,8 +316,8 @@ class Quest3TourApp {
       }
 
       const req = this.cubemaps.requestFaces(scene, this.quality, (p) => {
-        if (this.activeLoadToken === loadToken) {
-          this.ui.setLoadingProgress(0.15 + p * 0.65);
+        if (this.activeLoadToken === loadToken && sourceWaypointId) {
+          this.waypoints.setLoading(sourceWaypointId, 0.16 + p * 0.72);
         }
       });
       this.currentReqId = req.requestId;
@@ -323,7 +325,9 @@ class Quest3TourApp {
       const faces = await req.promise;
       if (this.activeLoadToken !== loadToken) return;
       this.currentReqId = null;
-      this.ui.setLoadingProgress(0.88);
+      if (sourceWaypointId) {
+        this.waypoints.setLoading(sourceWaypointId, 0.94);
+      }
 
       const uploadPromise = this.cubemaps.uploadAndSwap(faces);
 
@@ -356,7 +360,6 @@ class Quest3TourApp {
 
       this.ui.setScene(scene);
       this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
-      this.ui.setLoadingProgress(1);
 
       if (instant) {
         this.fade = 0;
@@ -374,7 +377,7 @@ class Quest3TourApp {
     } catch (err) {
       if (err?.message === 'Upload superseded') return;
       console.error('Failed to load scene:', err);
-      this.ui.setLoadingProgress(0);
+      this.waypoints.clearLoading();
       this.animateFadeTo(0.0, 120);
       this.ui.showToast(`Gagal memuat ruangan: ${err.message}`, 4000);
     }
@@ -439,6 +442,7 @@ class Quest3TourApp {
       this.loadScene(wp.targetSceneId, {
         targetYaw: wp.targetYaw,
         targetPitch: wp.targetPitch,
+        sourceWaypointId: wp.id,
       });
     }
   }
@@ -501,6 +505,7 @@ class Quest3TourApp {
           this.loadScene(wp.targetSceneId, {
             targetYaw: wp.targetYaw,
             targetPitch: wp.targetPitch,
+            sourceWaypointId: wp.id,
           });
         }
       }
