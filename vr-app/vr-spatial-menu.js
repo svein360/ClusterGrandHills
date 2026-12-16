@@ -97,11 +97,11 @@ export class VRSpatialMenu {
     this.drawDock(false);
 
     this.dockMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.44, 0.44 * (120 / 560)),
+      new THREE.PlaneGeometry(0.32, 0.32 * (120 / 560)),
       new THREE.MeshBasicMaterial({
         map: this.dockTex,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.92,
         depthTest: false,
         side: THREE.DoubleSide,
       })
@@ -229,9 +229,9 @@ export class VRSpatialMenu {
     }
 
     this.dockMesh.position.set(
-      camPos.x + Math.sin(this.dockYaw) * 1.32,
-      camPos.y - 0.40,
-      camPos.z - Math.cos(this.dockYaw) * 1.32
+      camPos.x + Math.sin(this.dockYaw) * 0.68,
+      Math.max(0.06, camPos.y - 1.48),
+      camPos.z - Math.cos(this.dockYaw) * 0.68
     );
     this.dockMesh.lookAt(camPos);
   }
