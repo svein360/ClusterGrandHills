@@ -13,7 +13,7 @@ async function fetchTileBitmap(url, signal) {
   return createImageBitmap(blob);
 }
 
-async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, targetSize, signal }) {
+async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, targetSize, signal, onTileDone }) {
   const tileNative = nativeSize / grid;
   const tileUrls = [];
   for (let row = 0; row < grid; row++) {
@@ -26,16 +26,17 @@ async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, target
     }
   }
 
-  // Fetch & decode tiles with bounded concurrency (8 at a time) to avoid saturating mobile sockets
+  // Bounded concurrency (5 per face, 2 faces = max 10) keeps main-thread & browser sockets responsive
   const bitmaps = new Array(tileUrls.length);
   let cursor = 0;
-  const concurrency = Math.min(8, tileUrls.length);
+  const concurrency = Math.min(5, tileUrls.length);
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       while (cursor < tileUrls.length) {
         const idx = cursor++;
         if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
         bitmaps[idx] = await fetchTileBitmap(tileUrls[idx].url, signal);
+        onTileDone?.();
       }
     })
   );
@@ -89,6 +90,18 @@ self.onmessage = async (event) => {
 
   try {
     const faces = new Array(6);
+    const totalTiles = 6 * grid * grid;
+    let completedTiles = 0;
+    let lastReported = 0;
+    const onTileDone = () => {
+      completedTiles++;
+      const ratio = completedTiles / totalTiles;
+      if (ratio - lastReported >= 0.03 || completedTiles === totalTiles) {
+        lastReported = ratio;
+        self.postMessage({ type: 'progress', requestId, progress: ratio });
+      }
+    };
+
     // Load faces in pairs (2 faces concurrently) for fast, smooth streaming
     for (let i = 0; i < 6; i += 2) {
       const pair = [i, i + 1].filter((idx) => idx < 6);
@@ -102,16 +115,12 @@ self.onmessage = async (event) => {
             nativeSize,
             targetSize,
             signal: controller.signal,
+            onTileDone,
           })
         )
       );
       pair.forEach((idx, k) => {
         faces[idx] = results[k];
-      });
-      self.postMessage({
-        type: 'progress',
-        requestId,
-        completedFaces: Math.min(6, i + 2),
       });
     }
 

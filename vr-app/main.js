@@ -282,6 +282,7 @@ class Quest3TourApp {
         this.currentScene = scene;
         const geom = this.getSceneGeometry(scene);
         this.roomShell.setCubemap(prevTex);
+        this.cubemaps.commitFrontTexture(prevTex);
         this.roomShell.updateGeometry(geom, this.projectionMode);
         this.vrControls.setEyeHeight(geom.viewerEyeHeight);
         if (!this.renderer.xr.isPresenting) {
@@ -305,8 +306,12 @@ class Quest3TourApp {
         if (this.activeLoadToken !== loadToken) return;
         this.currentReqId = null;
         const hiTex = await this.cubemaps.uploadAndSwap(hiFaces);
-        if (this.activeLoadToken !== loadToken) return;
+        if (this.activeLoadToken !== loadToken) {
+          hiTex.dispose();
+          return;
+        }
         this.roomShell.setCubemap(hiTex);
+        this.cubemaps.commitFrontTexture(hiTex);
 
         const neighbors = (scene.waypoints || [])
           .map((w) => this.sceneMap.get(w.targetSceneId))
@@ -317,7 +322,7 @@ class Quest3TourApp {
 
       const req = this.cubemaps.requestFaces(scene, this.quality, (p) => {
         if (this.activeLoadToken === loadToken && sourceWaypointId) {
-          this.waypoints.setLoading(sourceWaypointId, 0.16 + p * 0.72);
+          this.waypoints.setLoading(sourceWaypointId, 0.1 + p * 0.85);
         }
       });
       this.currentReqId = req.requestId;
@@ -326,22 +331,26 @@ class Quest3TourApp {
       if (this.activeLoadToken !== loadToken) return;
       this.currentReqId = null;
       if (sourceWaypointId) {
-        this.waypoints.setLoading(sourceWaypointId, 0.94);
+        this.waypoints.setLoading(sourceWaypointId, 1.0);
       }
 
-      const uploadPromise = this.cubemaps.uploadAndSwap(faces);
-
+      // Fade smoothly to dark BEFORE GPU texture upload so the fade never stutters
       if (!instant && this.currentScene) {
-        await this.animateFadeTo(1.0, 150);
+        await this.animateFadeTo(1.0, 140);
       }
-
-      const readyTex = await uploadPromise;
       if (this.activeLoadToken !== loadToken) return;
+
+      const readyTex = await this.cubemaps.uploadAndSwap(faces);
+      if (this.activeLoadToken !== loadToken) {
+        readyTex.dispose();
+        return;
+      }
 
       // Atomic swap while screen is comfortably dark
       this.currentScene = scene;
       const geom = this.getSceneGeometry(scene);
       this.roomShell.setCubemap(readyTex);
+      this.cubemaps.commitFrontTexture(readyTex);
       this.roomShell.updateGeometry(geom, this.projectionMode);
       this.vrControls.setEyeHeight(geom.viewerEyeHeight);
       if (!this.renderer.xr.isPresenting) {
