@@ -233,7 +233,7 @@
       "roomGeometry": {
         "type": "exterior",
         "captureHeight": 3.1,
-        "viewerEyeHeight": 2.3,
+        "viewerEyeHeight": 3.8,
         "roomRadius": 10.5,
         "ceilingHeight": 24,
         "filletRatio": 0.25
@@ -303,7 +303,7 @@
       "roomGeometry": {
         "type": "exterior",
         "captureHeight": 3.1,
-        "viewerEyeHeight": 2.3,
+        "viewerEyeHeight": 3.25,
         "roomRadius": 10.5,
         "ceilingHeight": 24,
         "filletRatio": 0.25
@@ -364,7 +364,7 @@
       "roomGeometry": {
         "type": "living",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.74,
         "roomRadius": 4.2,
         "ceilingHeight": 3.2,
         "filletRatio": 0.32
@@ -452,7 +452,7 @@
       "roomGeometry": {
         "type": "living",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.89,
         "roomRadius": 4.2,
         "ceilingHeight": 3.2,
         "filletRatio": 0.32
@@ -522,7 +522,7 @@
       "roomGeometry": {
         "type": "living",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 2.88,
         "roomRadius": 4.2,
         "ceilingHeight": 3.2,
         "filletRatio": 0.32
@@ -592,7 +592,7 @@
       "roomGeometry": {
         "type": "corridor",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.88,
         "roomRadius": 2.35,
         "ceilingHeight": 2.95,
         "filletRatio": 0.32
@@ -671,7 +671,7 @@
       "roomGeometry": {
         "type": "bedroom",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.69,
         "roomRadius": 3.05,
         "ceilingHeight": 3,
         "filletRatio": 0.32
@@ -732,7 +732,7 @@
       "roomGeometry": {
         "type": "taman",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.83,
         "roomRadius": 4.4,
         "ceilingHeight": 16,
         "filletRatio": 0.28
@@ -793,7 +793,7 @@
       "roomGeometry": {
         "type": "bathroom",
         "captureHeight": 1.66,
-        "viewerEyeHeight": 1.48,
+        "viewerEyeHeight": 1.75,
         "roomRadius": 1.7,
         "ceilingHeight": 2.85,
         "filletRatio": 0.3
@@ -854,7 +854,7 @@
       "roomGeometry": {
         "type": "corridor",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.89,
         "roomRadius": 2.35,
         "ceilingHeight": 2.95,
         "filletRatio": 0.32
@@ -942,7 +942,7 @@
       "roomGeometry": {
         "type": "bedroom",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.66,
         "roomRadius": 3.05,
         "ceilingHeight": 3,
         "filletRatio": 0.32
@@ -1091,7 +1091,7 @@
       "roomGeometry": {
         "type": "bathroom",
         "captureHeight": 1.66,
-        "viewerEyeHeight": 1.48,
+        "viewerEyeHeight": 1.51,
         "roomRadius": 1.7,
         "ceilingHeight": 2.85,
         "filletRatio": 0.3
@@ -1152,7 +1152,7 @@
       "roomGeometry": {
         "type": "bedroom",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 2.55,
         "roomRadius": 3.05,
         "ceilingHeight": 3,
         "filletRatio": 0.32
@@ -1213,7 +1213,7 @@
       "roomGeometry": {
         "type": "bedroom",
         "captureHeight": 1.68,
-        "viewerEyeHeight": 1.5,
+        "viewerEyeHeight": 1.68,
         "roomRadius": 3.05,
         "ceilingHeight": 3,
         "filletRatio": 0.32
@@ -1274,7 +1274,7 @@
       "roomGeometry": {
         "type": "bathroom",
         "captureHeight": 1.66,
-        "viewerEyeHeight": 1.48,
+        "viewerEyeHeight": 1.67,
         "roomRadius": 1.7,
         "ceilingHeight": 2.85,
         "filletRatio": 0.3

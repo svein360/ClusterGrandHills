@@ -5,6 +5,7 @@ import { WaypointManager } from './vr-hotspots.js';
 import { VRControls } from './vr-controls.js';
 import { VRSpatialMenu } from './vr-spatial-menu.js';
 import { UI2D } from './ui-2d.js';
+import { HeightCalibrator } from './vr-calibrate.js';
 
 class Quest3TourApp {
   constructor(tour) {
@@ -41,12 +42,14 @@ class Quest3TourApp {
       this.audioEl.src = tour.audio.mp3 || tour.audio.ogg;
     }
 
+    const params = new URLSearchParams(window.location.search);
+    this.calibrateMode = params.get('calibrate') === '1';
+
     this.initThree();
     this.initUI();
     this.initDesktopInput();
     this.checkVRSupport();
 
-    const params = new URLSearchParams(window.location.search);
     const startId = params.get('scene');
     const initialScene =
       this.sceneMap.get(startId) || this.sceneMap.get(tour.defaultSceneId) || tour.scenes[0];
@@ -114,9 +117,24 @@ class Quest3TourApp {
     this.vrControls = new VRControls(this.renderer, this.scene, this.camera, {
       onSelectHit: () => this.handleVRSelect(),
       onHoverChange: (hit) => this.handleVRHover(hit),
-      onToggleMenu: () => this.vrMenu.toggle(this.renderer.xr.getCamera()),
+      onToggleMenu: () => this.vrMenu.toggle(this.camera),
+      onCalibrateHeight: (h) => this.calibrator?.onHeightAdjusted(h),
+      onCalibrateReset: () => this.calibrator?.resetCurrentScene(),
+      onRigTurn: (deltaDeg) => {
+        this.vrControls.cameraRig.updateMatrixWorld(true);
+        this.vrMenu.onRigTurn(deltaDeg, this.camera);
+      },
     });
     this.vrControls.setTurnMode(this.turnMode);
+    this.vrControls.setCalibrationEnabled(this.calibrateMode);
+
+    if (this.calibrateMode) {
+      this.calibrator = new HeightCalibrator(this.scene, this.tour, {
+        onApplyHeight: (h) => {
+          this.vrControls.setEyeHeight(h);
+        },
+      });
+    }
 
     this.vrMenu = new VRSpatialMenu(this.renderer, this.scene, {
       tour: this.tour,
@@ -128,6 +146,7 @@ class Quest3TourApp {
     this.renderer.xr.addEventListener('sessionstart', () => {
       document.body.classList.add('vr-active');
       this.vrMenu.setVRVisible(true);
+      this.calibrator?.setVRVisible(true);
       this.camera.position.set(0, 0, 0);
       this.camera.rotation.set(0, 0, 0);
       if (this.currentScene) {
@@ -141,6 +160,7 @@ class Quest3TourApp {
     this.renderer.xr.addEventListener('sessionend', () => {
       document.body.classList.remove('vr-active');
       this.vrMenu.setVRVisible(false);
+      this.calibrator?.setVRVisible(false);
       this.desktopYaw = this.vrControls.yawDeg;
       this.vrControls.cameraRig.position.set(0, this.vrControls.baseEyeHeight, 0);
       this.vrControls.cameraRig.rotation.set(0, 0, 0);
@@ -256,6 +276,7 @@ class Quest3TourApp {
         this.roomShell.setCubemap(prevTex);
         this.roomShell.updateGeometry(geom, this.projectionMode);
         this.vrControls.setEyeHeight(geom.viewerEyeHeight);
+        this.calibrator?.setScene(scene, geom.viewerEyeHeight);
         this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
         this.desktopYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
         this.desktopPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
@@ -315,6 +336,7 @@ class Quest3TourApp {
       this.roomShell.setCubemap(readyTex);
       this.roomShell.updateGeometry(geom, this.projectionMode);
       this.vrControls.setEyeHeight(geom.viewerEyeHeight);
+      this.calibrator?.setScene(scene, geom.viewerEyeHeight);
       this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
 
       const nextYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
@@ -401,7 +423,7 @@ class Quest3TourApp {
     const hit = this.vrControls.intersect(targets);
     if (!hit) return;
 
-    if (this.vrMenu.handleSelect(hit, this.renderer.xr.getCamera())) {
+    if (this.vrMenu.handleSelect(hit, this.camera)) {
       return;
     }
 
@@ -502,15 +524,16 @@ class Quest3TourApp {
 
     if (this.renderer.xr.isPresenting) {
       this.vrControls.updateXR(dtSec);
-      const xrCam = this.renderer.xr.getCamera();
-      xrCam.getWorldPosition(camWorldPos);
+      this.vrControls.cameraRig.updateMatrixWorld(true);
+      this.camera.getWorldPosition(camWorldPos);
 
-      this.vrMenu.updateDock(xrCam);
+      this.vrMenu.updateDock(this.camera);
+      this.calibrator?.updateVRPose(this.camera);
       const interactive = [...this.vrMenu.getInteractiveMeshes(), ...this.waypoints.hitTargets];
       this.vrControls.intersect(interactive);
 
       const fwd = new THREE.Vector3();
-      xrCam.getWorldDirection(fwd);
+      this.camera.getWorldDirection(fwd);
       const yawDeg = (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
       this.vrMenu.state.cameraYawDeg = yawDeg;
     } else {
