@@ -1,4 +1,4 @@
-import * as THREE from './vendor/three.module.min.js';
+﻿import * as THREE from './vendor/three.module.min.js';
 
 /**
  * Meta Quest 3 Touch Plus Controllers + Hand Tracking + Grounded Eye-Level Rig.
@@ -124,7 +124,7 @@ export class VRControls {
   }
 
   setEyeHeight(y) {
-    this.baseEyeHeight = THREE.MathUtils.clamp(y, 0.5, 4.5);
+    this.baseEyeHeight = THREE.MathUtils.clamp(y, 0.5, 3.8);
     if (!this.renderer.xr.isPresenting) {
       this.cameraRig.position.y = this.baseEyeHeight;
     }
@@ -284,7 +284,7 @@ export class VRControls {
           const strength = (Math.min(1, Math.abs(cy)) - 0.25) / 0.75;
           const dir = -Math.sign(cy); // up = +1, down = -1
           const delta = dir * strength * 0.65 * Math.min(dtSec, 0.05);
-          const nextH = THREE.MathUtils.clamp(this.baseEyeHeight + delta, 0.5, 4.5);
+          const nextH = THREE.MathUtils.clamp(this.baseEyeHeight + delta, 0.5, 3.8);
           if (Math.abs(nextH - this.baseEyeHeight) > 0.0005) {
             this.baseEyeHeight = nextH;
             this.onCalibrateHeight?.(nextH);

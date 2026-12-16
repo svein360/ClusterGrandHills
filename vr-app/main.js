@@ -5,11 +5,10 @@ import { WaypointManager } from './vr-hotspots.js';
 import { VRControls } from './vr-controls.js';
 import { VRSpatialMenu } from './vr-spatial-menu.js';
 import { UI2D } from './ui-2d.js';
-import { HeightCalibrator, applySavedLocalCalibration } from './vr-calibrate.js';
+import { HeightCalibrator } from './vr-calibrate.js';
 
 class Quest3TourApp {
   constructor(tour) {
-    applySavedLocalCalibration(tour);
     this.tour = tour;
     this.sceneMap = new Map(tour.scenes.map((s) => [s.id, s]));
 
