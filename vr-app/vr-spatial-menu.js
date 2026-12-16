@@ -97,11 +97,11 @@ export class VRSpatialMenu {
     this.drawDock(false);
 
     this.dockMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.44, 0.44 * (120 / 560)),
+      new THREE.PlaneGeometry(0.32, 0.32 * (120 / 560)),
       new THREE.MeshBasicMaterial({
         map: this.dockTex,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.92,
         depthTest: false,
         side: THREE.DoubleSide,
       })
@@ -110,6 +110,11 @@ export class VRSpatialMenu {
     this.dockMesh.renderOrder = 55;
     this.dockMesh.userData = { type: 'vr-menu-dock' };
     scene.add(this.dockMesh);
+
+    this.dockYaw = null;
+    this.panelYaw = null;
+    this._camPos = new THREE.Vector3();
+    this._forward = new THREE.Vector3();
   }
 
   drawDock(hovered) {
@@ -145,6 +150,8 @@ export class VRSpatialMenu {
     if (!isPresenting) {
       this.open = false;
       this.panelMesh.visible = false;
+      this.dockYaw = null;
+      this.panelYaw = null;
     }
   }
 
@@ -165,32 +172,67 @@ export class VRSpatialMenu {
   }
 
   placeInFrontOf(camera) {
-    const camPos = new THREE.Vector3();
-    const forward = new THREE.Vector3();
+    const camPos = this._camPos;
+    const forward = this._forward;
     camera.getWorldPosition(camPos);
     camera.getWorldDirection(forward);
     forward.y = 0;
     if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
     forward.normalize();
 
-    this.panelMesh.position.copy(camPos).addScaledVector(forward, 1.48);
-    this.panelMesh.position.y = camPos.y - 0.03;
+    this.panelYaw = Math.atan2(forward.x, -forward.z);
+    this.panelMesh.position.set(
+      camPos.x + Math.sin(this.panelYaw) * 1.48,
+      camPos.y - 0.03,
+      camPos.z - Math.cos(this.panelYaw) * 1.48
+    );
     this.panelMesh.lookAt(camPos.x, camPos.y - 0.02, camPos.z);
+  }
+
+  onRigTurn(deltaDeg, camera) {
+    const deltaRad = THREE.MathUtils.degToRad(deltaDeg);
+    if (this.dockYaw !== null) {
+      this.dockYaw += deltaRad;
+    }
+    if (this.open && this.panelYaw !== null) {
+      this.panelYaw += deltaRad;
+      if (camera) {
+        camera.getWorldPosition(this._camPos);
+        this.panelMesh.position.set(
+          this._camPos.x + Math.sin(this.panelYaw) * 1.48,
+          this._camPos.y - 0.03,
+          this._camPos.z - Math.cos(this.panelYaw) * 1.48
+        );
+        this.panelMesh.lookAt(this._camPos.x, this._camPos.y - 0.02, this._camPos.z);
+      }
+    }
   }
 
   updateDock(camera) {
     if (!this.dockMesh.visible) return;
-    const camPos = new THREE.Vector3();
-    const forward = new THREE.Vector3();
+    const camPos = this._camPos;
+    const forward = this._forward;
     camera.getWorldPosition(camPos);
     camera.getWorldDirection(forward);
     forward.y = 0;
     if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
     forward.normalize();
 
-    const targetPos = camPos.clone().addScaledVector(forward, 1.32);
-    targetPos.y = camPos.y - 0.40;
-    this.dockMesh.position.lerp(targetPos, 0.08);
+    const targetYaw = Math.atan2(forward.x, -forward.z);
+    if (this.dockYaw === null) {
+      this.dockYaw = targetYaw;
+    } else {
+      let diff = targetYaw - this.dockYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.dockYaw += diff * 0.16;
+    }
+
+    this.dockMesh.position.set(
+      camPos.x + Math.sin(this.dockYaw) * 0.68,
+      Math.max(0.06, camPos.y - 1.48),
+      camPos.z - Math.cos(this.dockYaw) * 0.68
+    );
     this.dockMesh.lookAt(camPos);
   }
 
