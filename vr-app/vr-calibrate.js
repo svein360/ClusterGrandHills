@@ -16,7 +16,6 @@ export function getCalibrationContext() {
 
 /**
  * Loads any locally persisted calibration overrides from localStorage into `tour.scenes`.
- * Makes calibration persistent across page reloads on GitHub Pages (per browser/Quest).
  */
 export function applySavedLocalCalibration(tour) {
   const { storageKey } = getCalibrationContext();
@@ -42,12 +41,13 @@ export function applySavedLocalCalibration(tour) {
 
 /**
  * Hidden Quest 3 Height Calibration Helper (active ONLY when `?calibrate=1` is in URL).
- * - Displays a compact frosted-white floating badge in VR & 2D Web mode.
- * - Persists per-scene `viewerEyeHeight` automatically to:
- *   1. Local `server.mjs` (`POST /__calibrate/save`) when running locally,
- *   2. Browser `localStorage` (persistent across reloads on GitHub Pages),
- *   3. Direct GitHub Contents API commit (`Simpan ke GitHub`) or `Download tour.json`
- *      for global persistence across all GitHub Pages visitors.
+ * - Detects every height change automatically (no manual save button required).
+ * - On local `server.mjs`: auto-saves directly to `tour.json` (`POST /__calibrate/save`).
+ * - On GitHub Pages (`*.github.io/<repo>/`): auto-commits every change via a serialized
+ *   GitHub Contents API queue directly to `tour.json` so ALL viewers worldwide get the
+ *   updated calibration persistently.
+ * - One-time token setup: open `?calibrate=1&token=<FineGrainedPAT>` once (token is saved
+ *   to browser localStorage and stripped from URL immediately), or click "Set Token" once.
  */
 export class HeightCalibrator {
   constructor(scene, tour, { onApplyHeight }) {
@@ -60,11 +60,29 @@ export class HeightCalibrator {
     this.owner = ctx.owner;
     this.isGitHubPages = ctx.isGitHubPages;
     this.storageKey = ctx.storageKey;
+    this.tokenKey = `svein360_gh_pat_${this.owner || 'default'}`;
+
+    // One-time token capture from URL (?calibrate=1&token=...) -> save to localStorage & strip from URL
+    const url = new URL(window.location.href);
+    const urlToken = url.searchParams.get('token');
+    if (urlToken && urlToken.trim()) {
+      try {
+        localStorage.setItem(this.tokenKey, urlToken.trim());
+      } catch {
+        // ignore
+      }
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
 
     this.currentScene = null;
     this.currentHeight = 1.5;
-    this.statusText = 'Stik Kiri ↑↓ atur tinggi · Klik stik = Reset';
+    this.statusText = this.getIdleStatusText();
     this.saveTimer = null;
+    this.ghTimer = null;
+    this.ghSha = null;
+    this.ghInFlight = false;
+    this.ghDirty = false;
     this.vrVisible = false;
 
     // 3D Floating VR HUD badge
@@ -93,6 +111,21 @@ export class HeightCalibrator {
 
     this.init2DBar();
     this.redrawVRBadge();
+  }
+
+  getStoredToken() {
+    try {
+      return localStorage.getItem(this.tokenKey) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  getIdleStatusText() {
+    if (this.isGitHubPages && !this.getStoredToken()) {
+      return 'Set Token GitHub sekali untuk auto-save global ke semua viewer';
+    }
+    return 'Auto-save aktif · Stik Kiri ↑↓ atur tinggi · Klik stik = Reset';
   }
 
   init2DBar() {
@@ -133,8 +166,7 @@ export class HeightCalibrator {
       <strong id="cal-val" style="min-width:56px;text-align:center;font-size:14px;">1.50 m</strong>
       <button id="cal-up" style="${btnCss}">+5 cm</button>
       <button id="cal-reset" style="${btnCss}">Reset</button>
-      <button id="cal-gh-save" style="${primaryBtnCss}" title="Commit langsung ke tour.json di GitHub agar permanen untuk semua user">Simpan ke GitHub</button>
-      <button id="cal-download" style="${btnCss}" title="Unduh file tour.json hasil kalibrasi">Download JSON</button>
+      <button id="cal-token" style="${primaryBtnCss};display:none;">Set Token GitHub</button>
       <span id="cal-status" style="font-weight:500;font-size:12px;color:#334155;">Siap</span>
     `;
     document.body.appendChild(bar);
@@ -142,12 +174,14 @@ export class HeightCalibrator {
     this.labelEl = bar.querySelector('#cal-label');
     this.valEl = bar.querySelector('#cal-val');
     this.statusEl = bar.querySelector('#cal-status');
+    this.tokenBtnEl = bar.querySelector('#cal-token');
 
     bar.querySelector('#cal-down').addEventListener('click', () => this.stepHeight(-0.05));
     bar.querySelector('#cal-up').addEventListener('click', () => this.stepHeight(0.05));
     bar.querySelector('#cal-reset').addEventListener('click', () => this.resetCurrentScene());
-    bar.querySelector('#cal-gh-save').addEventListener('click', () => this.commitToGitHub());
-    bar.querySelector('#cal-download').addEventListener('click', () => this.downloadTourJson());
+    this.tokenBtnEl.addEventListener('click', () => this.promptTokenOnce());
+
+    this.refreshTokenButton();
 
     window.addEventListener('keydown', (ev) => {
       if (ev.key === 'ArrowUp') {
@@ -158,6 +192,32 @@ export class HeightCalibrator {
         this.stepHeight(-0.05);
       }
     });
+  }
+
+  refreshTokenButton() {
+    if (!this.tokenBtnEl) return;
+    const needsToken = this.isGitHubPages && !this.getStoredToken();
+    this.tokenBtnEl.style.display = needsToken ? 'inline-block' : 'none';
+  }
+
+  promptTokenOnce() {
+    const token = window.prompt(
+      `Masukkan GitHub Fine-Grained PAT (izin Contents: Read & Write) untuk ${this.owner}/${this.repo}.\nSetelah disimpan sekali, setiap perubahan tinggi otomatis tersimpan global untuk semua viewer:`
+    );
+    if (!token || !token.trim()) return;
+    try {
+      localStorage.setItem(this.tokenKey, token.trim());
+    } catch {
+      // ignore
+    }
+    this.refreshTokenButton();
+    this.statusText = 'Token tersimpan · Auto-save global aktif ✓';
+    this.updateDisplays();
+    // If there are already local edits, auto-sync them immediately
+    if (localStorage.getItem(this.storageKey)) {
+      this.ghDirty = true;
+      this.flushGitHubAutoSave();
+    }
   }
 
   setVRVisible(visible) {
@@ -171,7 +231,9 @@ export class HeightCalibrator {
   setScene(scene, eyeHeight) {
     this.currentScene = scene;
     this.currentHeight = Number(eyeHeight.toFixed(2));
-    this.statusText = 'Stik Kiri ↑↓ atur tinggi · Klik stik = Reset';
+    if (!this.ghInFlight) {
+      this.statusText = this.getIdleStatusText();
+    }
     this.updateDisplays();
   }
 
@@ -198,16 +260,22 @@ export class HeightCalibrator {
       this.currentScene.roomGeometry.viewerEyeHeight = rounded;
     }
     this.onApplyHeight?.(rounded);
-    this.statusText = 'Menyimpan...';
-    this.updateDisplays();
-    this.scheduleSave(this.currentScene.id, rounded);
-  }
+    this.saveToLocalStorage(this.currentScene.id, rounded);
 
-  scheduleSave(sceneId, viewerEyeHeight) {
-    clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
-      this.persist(sceneId, viewerEyeHeight);
-    }, 350);
+    if (this.isGitHubPages) {
+      this.ghDirty = true;
+      this.statusText = this.getStoredToken()
+        ? 'Menyimpan otomatis ke GitHub...'
+        : 'Tersimpan lokal · Set Token GitHub agar global';
+      this.updateDisplays();
+      clearTimeout(this.ghTimer);
+      this.ghTimer = setTimeout(() => this.flushGitHubAutoSave(), 1500);
+    } else {
+      this.statusText = 'Menyimpan ke tour.json...';
+      this.updateDisplays();
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => this.persistLocalServer(this.currentScene.id, rounded), 350);
+    }
   }
 
   saveToLocalStorage(sceneId, viewerEyeHeight) {
@@ -220,18 +288,7 @@ export class HeightCalibrator {
     }
   }
 
-  async persist(sceneId, viewerEyeHeight) {
-    // 1. Always persist locally in browser/Quest localStorage (survives reload on GitHub Pages)
-    this.saveToLocalStorage(sceneId, viewerEyeHeight);
-
-    // 2. If running on GitHub Pages, localStorage is active immediately; user can commit globally via "Simpan ke GitHub"
-    if (this.isGitHubPages) {
-      this.statusText = `Tersimpan di perangkat (${viewerEyeHeight.toFixed(2)} m) ✓ · Klik "Simpan ke GitHub" untuk permanen global`;
-      this.updateDisplays();
-      return;
-    }
-
-    // 3. When running on local dev server.mjs, also write straight into tour.json on PC
+  async persistLocalServer(sceneId, viewerEyeHeight) {
     try {
       const res = await fetch('/__calibrate/save', {
         method: 'POST',
@@ -250,49 +307,21 @@ export class HeightCalibrator {
     this.updateDisplays();
   }
 
-  downloadTourJson() {
-    const json = JSON.stringify(this.tour, null, 2) + '\n';
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'tour.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.statusText = 'tour.json berhasil diunduh ✓';
-    this.updateDisplays();
-  }
+  async flushGitHubAutoSave(retryCount = 0) {
+    if (this.ghInFlight || !this.ghDirty) return;
 
-  async commitToGitHub() {
-    let owner = this.owner || localStorage.getItem('svein360_gh_owner') || '';
-    let repo = this.repo && this.repo !== 'default' ? this.repo : localStorage.getItem('svein360_gh_repo') || '';
-
-    if (!owner || !repo) {
-      const slug = window.prompt(
-        'Masukkan target repo GitHub (format: owner/repo, misal svein360/ClusterGrandHills):',
-        owner && repo ? `${owner}/${repo}` : 'svein360/ClusterGrandHills'
-      );
-      if (!slug || !slug.includes('/')) return;
-      [owner, repo] = slug.trim().split('/');
-      localStorage.setItem('svein360_gh_owner', owner);
-      localStorage.setItem('svein360_gh_repo', repo);
+    const token = this.getStoredToken();
+    if (!token || !this.owner || !this.repo || this.repo === 'default') {
+      this.refreshTokenButton();
+      return;
     }
 
-    const tokenKey = `svein360_gh_pat_${owner}`;
-    let token = localStorage.getItem(tokenKey) || '';
-    if (!token) {
-      token = window.prompt(
-        `Masukkan GitHub Fine-Grained PAT (izin Contents: Read & Write) untuk ${owner}/${repo}.\nToken hanya disimpan di browser ini (localStorage), tidak pernah di-commit:`
-      );
-      if (!token) return;
-      token = token.trim();
-      localStorage.setItem(tokenKey, token);
-    }
-
-    this.statusText = `Menyimpan ke GitHub (${owner}/${repo})...`;
+    this.ghInFlight = true;
+    this.ghDirty = false;
+    this.statusText = 'Auto-saving ke GitHub (semua viewer)...';
     this.updateDisplays();
 
-    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/tour.json`;
+    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/tour.json`;
     const headers = {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
@@ -300,13 +329,17 @@ export class HeightCalibrator {
     };
 
     try {
-      const getRes = await fetch(apiUrl, { headers });
-      if (getRes.status === 401 || getRes.status === 403) {
-        localStorage.removeItem(tokenKey);
-        throw new Error('Token tidak valid atau kurang izin Contents: Write (token dihapus, silakan coba lagi).');
+      if (!this.ghSha) {
+        const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
+        if (getRes.status === 401 || getRes.status === 403) {
+          localStorage.removeItem(this.tokenKey);
+          this.refreshTokenButton();
+          throw new Error('Token GitHub tidak valid / kurang izin Contents: Write');
+        }
+        if (!getRes.ok) throw new Error(`GET tour.json HTTP ${getRes.status}`);
+        const meta = await getRes.json();
+        this.ghSha = meta.sha;
       }
-      if (!getRes.ok) throw new Error(`Gagal baca tour.json (HTTP ${getRes.status})`);
-      const meta = await getRes.json();
 
       const jsonText = JSON.stringify(this.tour, null, 2) + '\n';
       const bytes = new TextEncoder().encode(jsonText);
@@ -318,23 +351,51 @@ export class HeightCalibrator {
         method: 'PUT',
         headers,
         body: JSON.stringify({
-          message: 'chore(vr): update calibrated Quest 3 eye heights from GitHub Pages',
+          message: `chore(vr): auto-save calibrated eye height (${this.currentScene?.title || 'scene'})`,
           content: contentB64,
-          sha: meta.sha,
+          sha: this.ghSha,
         }),
       });
+
+      if (putRes.status === 409 && retryCount < 2) {
+        // SHA changed remotely — refresh SHA and retry once
+        this.ghSha = null;
+        this.ghInFlight = false;
+        this.ghDirty = true;
+        await this.flushGitHubAutoSave(retryCount + 1);
+        return;
+      }
+
+      if (putRes.status === 401 || putRes.status === 403) {
+        localStorage.removeItem(this.tokenKey);
+        this.refreshTokenButton();
+        throw new Error('Token GitHub tidak valid / kurang izin Contents: Write');
+      }
+
       if (!putRes.ok) {
         const errData = await putRes.json().catch(() => ({}));
         throw new Error(errData.message || `HTTP ${putRes.status}`);
       }
 
-      // Clear local overrides since repo tour.json is now the source of truth
-      localStorage.removeItem(this.storageKey);
-      this.statusText = `Tersimpan permanen di GitHub (${owner}/${repo}) ✓ — deploy ~30 dtk`;
+      const putData = await putRes.json();
+      if (putData?.content?.sha) {
+        this.ghSha = putData.content.sha;
+      }
+
+      if (!this.ghDirty) {
+        localStorage.removeItem(this.storageKey);
+      }
+      this.statusText = `Tersimpan global ke GitHub (${this.currentHeight.toFixed(2)} m) ✓`;
       this.updateDisplays();
     } catch (err) {
-      this.statusText = `Gagal simpan ke GitHub: ${err.message}`;
+      this.statusText = `Gagal auto-save GitHub: ${err.message}`;
       this.updateDisplays();
+    } finally {
+      this.ghInFlight = false;
+      if (this.ghDirty) {
+        clearTimeout(this.ghTimer);
+        this.ghTimer = setTimeout(() => this.flushGitHubAutoSave(), 900);
+      }
     }
   }
 
@@ -413,7 +474,6 @@ export class HeightCalibrator {
     if (this._camFwd.lengthSq() < 0.0001) this._camFwd.set(0, 0, -1);
     this._camFwd.normalize();
 
-    // Position gently below eye level
     this._pos.copy(this._camPos).addScaledVector(this._camFwd, 1.28);
     this._pos.y = this._camPos.y - 0.24;
     this.mesh.position.lerp(this._pos, 0.14);
