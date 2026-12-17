@@ -6,14 +6,58 @@ const FACE_ORDER = ['r', 'l', 'u', 'd', 'f', 'b'];
 
 const activeControllers = new Map();
 
-async function fetchTileBitmap(url, signal) {
-  const res = await fetch(url, { signal, cache: 'force-cache' });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const blob = await res.blob();
-  return createImageBitmap(blob);
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const MAX_TILE_RETRIES = 4;
+
+function sleepWithAbort(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
-async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, targetSize, signal }) {
+async function fetchTileBitmap(url, signal) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= MAX_TILE_RETRIES; attempt++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    try {
+      const res = await fetch(url, {
+        signal,
+        cache: attempt === 0 ? 'force-cache' : 'reload',
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        return await createImageBitmap(blob);
+      }
+      lastErr = new Error(`HTTP ${res.status} for ${url}`);
+      if (!RETRYABLE_STATUS.has(res.status) || attempt === MAX_TILE_RETRIES) {
+        throw lastErr;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      lastErr = err;
+      if (attempt === MAX_TILE_RETRIES) throw err;
+    }
+    const backoff = 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+    await sleepWithAbort(backoff, signal);
+  }
+  throw lastErr || new Error(`Failed to fetch ${url}`);
+}
+
+async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, targetSize, signal, onTileDone }) {
   const tileNative = nativeSize / grid;
   const tileUrls = [];
   for (let row = 0; row < grid; row++) {
@@ -26,16 +70,17 @@ async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, target
     }
   }
 
-  // Fetch & decode tiles with bounded concurrency (8 at a time) to avoid saturating mobile sockets
+  // Bounded concurrency (3 per face, 2 faces = max 6) avoids GitHub Pages/CDN 503 bursts
   const bitmaps = new Array(tileUrls.length);
   let cursor = 0;
-  const concurrency = Math.min(8, tileUrls.length);
+  const concurrency = Math.min(3, tileUrls.length);
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       while (cursor < tileUrls.length) {
         const idx = cursor++;
         if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
         bitmaps[idx] = await fetchTileBitmap(tileUrls[idx].url, signal);
+        onTileDone?.();
       }
     })
   );
@@ -89,6 +134,18 @@ self.onmessage = async (event) => {
 
   try {
     const faces = new Array(6);
+    const totalTiles = 6 * grid * grid;
+    let completedTiles = 0;
+    let lastReported = 0;
+    const onTileDone = () => {
+      completedTiles++;
+      const ratio = completedTiles / totalTiles;
+      if (ratio - lastReported >= 0.03 || completedTiles === totalTiles) {
+        lastReported = ratio;
+        self.postMessage({ type: 'progress', requestId, progress: ratio });
+      }
+    };
+
     // Load faces in pairs (2 faces concurrently) for fast, smooth streaming
     for (let i = 0; i < 6; i += 2) {
       const pair = [i, i + 1].filter((idx) => idx < 6);
@@ -102,16 +159,12 @@ self.onmessage = async (event) => {
             nativeSize,
             targetSize,
             signal: controller.signal,
+            onTileDone,
           })
         )
       );
       pair.forEach((idx, k) => {
         faces[idx] = results[k];
-      });
-      self.postMessage({
-        type: 'progress',
-        requestId,
-        completedFaces: Math.min(6, i + 2),
       });
     }
 

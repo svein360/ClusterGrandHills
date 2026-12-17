@@ -25,7 +25,8 @@ class Quest3TourApp {
     // 2D Desktop / Mobile orbit state
     this.desktopYaw = 0;
     this.desktopPitch = 0;
-    this.desktopFov = 72;
+    this.defaultDesktopFov = 72;
+    this.desktopFov = this.defaultDesktopFov;
     this.isDragging = false;
     this.dragMoved = false;
     this.lastPointer = { x: 0, y: 0 };
@@ -165,6 +166,8 @@ class Quest3TourApp {
       const webY = this.currentScene ? this.getSceneGeometry(this.currentScene).captureHeight : 1.68;
       this.vrControls.cameraRig.position.set(0, webY, 0);
       this.vrControls.cameraRig.rotation.set(0, 0, 0);
+      this.camera.fov = this.desktopFov;
+      this.camera.updateProjectionMatrix();
       this.checkVRSupport();
     });
 
@@ -249,7 +252,10 @@ class Quest3TourApp {
   /**
    * Zero-Flicker Atomic Scene Loader (Ultra 2.5K with instant Level-3 boot preview).
    */
-  async loadScene(sceneId, { instant = false, targetYaw = null, targetPitch = null } = {}) {
+  async loadScene(
+    sceneId,
+    { instant = false, targetYaw = null, targetPitch = null, sourceWaypointId = null } = {}
+  ) {
     const scene = this.sceneMap.get(sceneId);
     if (!scene) return;
 
@@ -260,7 +266,11 @@ class Quest3TourApp {
 
     const loadToken = Symbol('sceneLoad');
     this.activeLoadToken = loadToken;
-    this.ui.setLoadingProgress(0.15);
+    if (sourceWaypointId) {
+      this.waypoints.setLoading(sourceWaypointId, 0.14);
+    } else {
+      this.waypoints.clearLoading();
+    }
 
     try {
       // On initial boot (no scene displayed yet), load 6-tile Level 3 preview first (<100ms)
@@ -275,6 +285,7 @@ class Quest3TourApp {
         this.currentScene = scene;
         const geom = this.getSceneGeometry(scene);
         this.roomShell.setCubemap(prevTex);
+        this.cubemaps.commitFrontTexture(prevTex);
         this.roomShell.updateGeometry(geom, this.projectionMode);
         this.vrControls.setEyeHeight(geom.viewerEyeHeight);
         if (!this.renderer.xr.isPresenting) {
@@ -284,6 +295,7 @@ class Quest3TourApp {
         this.waypoints.setWaypoints(scene.waypoints, this.roomShell);
         this.desktopYaw = Number.isFinite(targetYaw) ? targetYaw : scene.initialYaw || 0;
         this.desktopPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
+        this.applySceneDesktopFov(scene);
         this.fade = 0;
         this.fadeAnim = null;
         this.roomShell.setFade(0);
@@ -292,19 +304,33 @@ class Quest3TourApp {
         this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
 
         // Upgrade silently to Ultra 2.5K in background (1-frame atomic swap, 0 flicker)
-        const hiReq = this.cubemaps.requestFaces(scene, this.quality, (p) => {
-          if (this.activeLoadToken === loadToken) {
-            this.ui.setLoadingProgress(0.25 + p * 0.7);
+        let hiFaces = null;
+        try {
+          const hiReq = this.cubemaps.requestFaces(scene, this.quality);
+          this.currentReqId = hiReq.requestId;
+          hiFaces = await hiReq.promise;
+        } catch (upgradeErr) {
+          if (this.activeLoadToken !== loadToken) return;
+          console.warn('Initial Ultra upgrade failed, falling back to Balanced (1.5K):', upgradeErr);
+          try {
+            const fbReq = this.cubemaps.requestFaces(scene, 'balanced');
+            this.currentReqId = fbReq.requestId;
+            hiFaces = await fbReq.promise;
+          } catch {
+            // Keep visible preview without blocking the user
+            this.currentReqId = null;
+            return;
           }
-        });
-        this.currentReqId = hiReq.requestId;
-        const hiFaces = await hiReq.promise;
+        }
         if (this.activeLoadToken !== loadToken) return;
         this.currentReqId = null;
         const hiTex = await this.cubemaps.uploadAndSwap(hiFaces);
-        if (this.activeLoadToken !== loadToken) return;
+        if (this.activeLoadToken !== loadToken) {
+          hiTex.dispose();
+          return;
+        }
         this.roomShell.setCubemap(hiTex);
-        this.ui.setLoadingProgress(1);
+        this.cubemaps.commitFrontTexture(hiTex);
 
         const neighbors = (scene.waypoints || [])
           .map((w) => this.sceneMap.get(w.targetSceneId))
@@ -313,31 +339,51 @@ class Quest3TourApp {
         return;
       }
 
-      const req = this.cubemaps.requestFaces(scene, this.quality, (p) => {
-        if (this.activeLoadToken === loadToken) {
-          this.ui.setLoadingProgress(0.15 + p * 0.65);
+      let faces;
+      try {
+        const req = this.cubemaps.requestFaces(scene, this.quality, (p) => {
+          if (this.activeLoadToken === loadToken && sourceWaypointId) {
+            this.waypoints.setLoading(sourceWaypointId, 0.1 + p * 0.85);
+          }
+        });
+        this.currentReqId = req.requestId;
+        faces = await req.promise;
+      } catch (primaryErr) {
+        if (this.activeLoadToken !== loadToken || this.quality === 'balanced') {
+          throw primaryErr;
         }
-      });
-      this.currentReqId = req.requestId;
-
-      const faces = await req.promise;
+        console.warn('Ultra load failed after retries, falling back to Balanced (1.5K):', primaryErr);
+        const fbReq = this.cubemaps.requestFaces(scene, 'balanced', (p) => {
+          if (this.activeLoadToken === loadToken && sourceWaypointId) {
+            this.waypoints.setLoading(sourceWaypointId, 0.1 + p * 0.85);
+          }
+        });
+        this.currentReqId = fbReq.requestId;
+        faces = await fbReq.promise;
+      }
       if (this.activeLoadToken !== loadToken) return;
       this.currentReqId = null;
-      this.ui.setLoadingProgress(0.88);
-
-      const uploadPromise = this.cubemaps.uploadAndSwap(faces);
-
-      if (!instant && this.currentScene) {
-        await this.animateFadeTo(1.0, 150);
+      if (sourceWaypointId) {
+        this.waypoints.setLoading(sourceWaypointId, 1.0);
       }
 
-      const readyTex = await uploadPromise;
+      // Fade smoothly to dark BEFORE GPU texture upload so the fade never stutters
+      if (!instant && this.currentScene) {
+        await this.animateFadeTo(1.0, 140);
+      }
       if (this.activeLoadToken !== loadToken) return;
+
+      const readyTex = await this.cubemaps.uploadAndSwap(faces);
+      if (this.activeLoadToken !== loadToken) {
+        readyTex.dispose();
+        return;
+      }
 
       // Atomic swap while screen is comfortably dark
       this.currentScene = scene;
       const geom = this.getSceneGeometry(scene);
       this.roomShell.setCubemap(readyTex);
+      this.cubemaps.commitFrontTexture(readyTex);
       this.roomShell.updateGeometry(geom, this.projectionMode);
       this.vrControls.setEyeHeight(geom.viewerEyeHeight);
       if (!this.renderer.xr.isPresenting) {
@@ -350,13 +396,13 @@ class Quest3TourApp {
       const nextPitch = Number.isFinite(targetPitch) ? targetPitch : scene.initialPitch || 0;
       this.desktopYaw = nextYaw;
       this.desktopPitch = nextPitch;
+      this.applySceneDesktopFov(scene);
       if (this.renderer.xr.isPresenting) {
         this.vrControls.setYawDeg(nextYaw);
       }
 
       this.ui.setScene(scene);
       this.vrMenu.updateState({ sceneId: scene.id, audioOn: this.audioPlaying });
-      this.ui.setLoadingProgress(1);
 
       if (instant) {
         this.fade = 0;
@@ -374,9 +420,18 @@ class Quest3TourApp {
     } catch (err) {
       if (err?.message === 'Upload superseded') return;
       console.error('Failed to load scene:', err);
-      this.ui.setLoadingProgress(0);
+      this.waypoints.clearLoading();
       this.animateFadeTo(0.0, 120);
       this.ui.showToast(`Gagal memuat ruangan: ${err.message}`, 4000);
+    }
+  }
+
+  applySceneDesktopFov(scene) {
+    const nextFov = Number.isFinite(scene?.initialFov) ? scene.initialFov : this.defaultDesktopFov;
+    this.desktopFov = THREE.MathUtils.clamp(nextFov, 42, 96);
+    if (!this.renderer.xr.isPresenting) {
+      this.camera.fov = this.desktopFov;
+      this.camera.updateProjectionMatrix();
     }
   }
 
@@ -439,6 +494,7 @@ class Quest3TourApp {
       this.loadScene(wp.targetSceneId, {
         targetYaw: wp.targetYaw,
         targetPitch: wp.targetPitch,
+        sourceWaypointId: wp.id,
       });
     }
   }
@@ -501,6 +557,7 @@ class Quest3TourApp {
           this.loadScene(wp.targetSceneId, {
             targetYaw: wp.targetYaw,
             targetPitch: wp.targetPitch,
+            sourceWaypointId: wp.id,
           });
         }
       }
