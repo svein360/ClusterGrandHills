@@ -6,11 +6,55 @@ const FACE_ORDER = ['r', 'l', 'u', 'd', 'f', 'b'];
 
 const activeControllers = new Map();
 
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const MAX_TILE_RETRIES = 4;
+
+function sleepWithAbort(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchTileBitmap(url, signal) {
-  const res = await fetch(url, { signal, cache: 'force-cache' });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  const blob = await res.blob();
-  return createImageBitmap(blob);
+  let lastErr = null;
+  for (let attempt = 0; attempt <= MAX_TILE_RETRIES; attempt++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    try {
+      const res = await fetch(url, {
+        signal,
+        cache: attempt === 0 ? 'force-cache' : 'reload',
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        return await createImageBitmap(blob);
+      }
+      lastErr = new Error(`HTTP ${res.status} for ${url}`);
+      if (!RETRYABLE_STATUS.has(res.status) || attempt === MAX_TILE_RETRIES) {
+        throw lastErr;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      lastErr = err;
+      if (attempt === MAX_TILE_RETRIES) throw err;
+    }
+    const backoff = 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+    await sleepWithAbort(backoff, signal);
+  }
+  throw lastErr || new Error(`Failed to fetch ${url}`);
 }
 
 async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, targetSize, signal, onTileDone }) {
@@ -26,10 +70,10 @@ async function stitchFace({ baseUrl, urlTemplate, face, grid, nativeSize, target
     }
   }
 
-  // Bounded concurrency (5 per face, 2 faces = max 10) keeps main-thread & browser sockets responsive
+  // Bounded concurrency (3 per face, 2 faces = max 6) avoids GitHub Pages/CDN 503 bursts
   const bitmaps = new Array(tileUrls.length);
   let cursor = 0;
-  const concurrency = Math.min(5, tileUrls.length);
+  const concurrency = Math.min(3, tileUrls.length);
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       while (cursor < tileUrls.length) {

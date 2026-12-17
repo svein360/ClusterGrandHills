@@ -245,6 +245,10 @@ export class CubemapManager {
   prefetchScenes(scenes) {
     this.cancelPrefetches();
     if (!scenes?.length) return;
+    // Skip background prefetch on GitHub Pages to avoid triggering CDN 503 rate limits
+    if (typeof window !== 'undefined' && /\.github\.io$/i.test(window.location.hostname)) {
+      return;
+    }
     // Wait until user settles (1.8s) and prefetch only the primary next room so navigation stays silky smooth
     const primary = scenes[0];
     if (!primary) return;
